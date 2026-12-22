@@ -1,0 +1,125 @@
+{
+  "name": "esp-native",
+  "displayName": "ESP Native",
+  "description": "Native, security-conscious ESP-IDF workflow for ESP32-S3 and ESP32-C3.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run compile"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "espNative.setupEnvironment",
+        "title": "ESP Native: Setup Environment"
+      },
+      {
+        "command": "espNative.selectTarget",
+        "title": "ESP Native: Select Target"
+      },
+      {
+        "command": "espNative.selectPort",
+        "title": "ESP Native: Select Serial Port"
+      },
+      {
+        "command": "espNative.build",
+        "title": "ESP Native: Build"
+      },
+      {
+        "command": "espNative.flash",
+        "title": "ESP Native: Flash"
+      },
+      {
+        "command": "espNative.monitor",
+        "title": "ESP Native: Monitor"
+      },
+      {
+        "command": "espNative.buildFlashMonitor",
+        "title": "ESP Native: Build, Flash and Monitor"
+      },
+      {
+        "command": "espNative.clean",
+        "title": "ESP Native: Clean Build"
+      },
+      {
+        "command": "espNative.doctor",
+        "title": "ESP Native: Doctor"
+      }
+    ],
+    "configuration": {
+      "title": "ESP Native",
+      "properties": {
+        "espNative.idfPath": {
+          "type": "string",
+          "default": "",
+          "description": "ESP-IDF v6.1.1 checkout directory."
+        },
+        "espNative.pythonPath": {
+          "type": "string",
+          "default": "",
+          "description": "Base Python 3.15 executable. Leave empty for automatic discovery."
+        },
+        "espNative.toolsPath": {
+          "type": "string",
+          "default": "",
+          "description": "ESP-IDF tools directory, e.g. C:\\\\ESP32\\\\TOOLCHAIN."
+        },
+        "espNative.pythonEnvPath": {
+          "type": "string",
+          "default": "",
+          "description": "ESP-IDF Python virtual environment directory."
+        },
+        "espNative.target": {
+          "type": "string",
+          "enum": [
+            "esp32s3",
+            "esp32c3"
+          ],
+          "default": "esp32s3",
+          "description": "Selected ESP chip target."
+        },
+        "espNative.port": {
+          "type": "string",
+          "default": "",
+          "description": "Serial port, e.g. COM4."
+        },
+        "espNative.baudRate": {
+          "type": "number",
+          "default": 115200,
+          "minimum": 1200,
+          "maximum": 3000000,
+          "description": "Serial monitor baud rate."
+        },
+        "espNative.buildDirectory": {
+          "type": "string",
+          "default": ".esp-native/build",
+          "description": "Build directory relative to the workspace root."
+        },
+        "espNative.installTools": {
+          "type": "boolean",
+          "default": true,
+          "description": "Install ESP-IDF tools for ESP32-S3 and ESP32-C3 during setup."
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.95.0",
+    "typescript": "^5.7.2"
+  }
+}
