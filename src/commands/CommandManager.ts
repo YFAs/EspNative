@@ -1,11 +1,14 @@
 import * as path from "node:path";
-import { mkdir } from "node:fs/promises";
+import { access, mkdir, readFile } from "node:fs/promises";
 import * as vscode from "vscode";
 import { ProcessRunner } from "../core/ProcessRunner";
 import { SecurityValidator } from "../core/SecurityValidator";
 import { EnvironmentManager } from "../environment/EnvironmentManager";
 import { SerialManager } from "../serial/SerialManager";
 import { StatusBarManager } from "../statusbar/StatusBarManager";
+import { BuildManager } from "../build/BuildManager";
+import { AdaptiveBuildScheduler } from "../build/AdaptiveBuildScheduler";
+
 
 export class CommandManager implements vscode.Disposable {
     private readonly disposables: vscode.Disposable[] = [];
@@ -14,6 +17,8 @@ export class CommandManager implements vscode.Disposable {
     private readonly environment: EnvironmentManager;
     private readonly serial: SerialManager;
     private readonly status: StatusBarManager;
+    private readonly buildManager: BuildManager;
+    private readonly buildScheduler = new AdaptiveBuildScheduler();
 
     public constructor(
         runner: ProcessRunner,
@@ -27,6 +32,11 @@ export class CommandManager implements vscode.Disposable {
         this.environment = environment;
         this.serial = serial;
         this.status = status;
+        this.buildManager = new BuildManager(
+            (token?: vscode.CancellationToken) =>
+                this.runBuild(token),
+            this.output
+        );
         this.register();
     }
 
@@ -140,8 +150,140 @@ export class CommandManager implements vscode.Disposable {
         return state;
     }
 
-    private async runIdf(args: string[], label: string,
-        token?: vscode.CancellationToken): Promise<void> {
+
+
+private async runBuild(
+    token?: vscode.CancellationToken
+): Promise<void> {
+    const state = this.getReadyEnvironment();
+    const root = this.workspaceRoot();
+
+    const target = SecurityValidator.validateTarget(
+        this.config().get<string>("target", "esp32s3")
+    );
+
+    const buildDir = this.getBuildDirectory();
+    const plan = this.buildScheduler.calculate();
+
+    this.output.appendLine("\n[BUILD] Adaptive resource allocation");
+    this.output.appendLine(
+        `CPU: ${plan.logicalProcessors} logical processors`
+    );
+    this.output.appendLine(
+        `RAM: ${plan.availableMemoryGB} GB available / ${plan.totalMemoryGB} GB total`
+    );
+    this.output.appendLine(
+        `RAM reserve: ${plan.reservedMemoryGB} GB`
+    );
+    this.output.appendLine(
+        `Memory job limit: ${plan.memoryJobLimit}`
+    );
+    this.output.appendLine(
+        `Selected parallel jobs: ${plan.jobs}`
+    );
+
+    const cachePath = path.join(buildDir, "CMakeCache.txt");
+    const ninjaBuildPath = path.join(buildDir, "build.ninja");
+
+    let ninjaPath: string | undefined;
+
+    try {
+        await Promise.all([
+            access(cachePath),
+            access(ninjaBuildPath)
+        ]);
+
+        const cache = await readFile(cachePath, "utf8");
+
+        const getCacheValue = (key: string): string | undefined => {
+            const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const match = cache.match(
+                new RegExp(`^${escapedKey}:[^=]*=(.*)$`, "m")
+            );
+
+            return match?.[1]?.trim();
+        };
+
+        const generator = getCacheValue("CMAKE_GENERATOR");
+        const cachedTarget = getCacheValue("IDF_TARGET");
+        const makeProgram = getCacheValue("CMAKE_MAKE_PROGRAM");
+
+        if (
+            generator === "Ninja" &&
+            cachedTarget === target &&
+            makeProgram
+        ) {
+            await access(makeProgram);
+            ninjaPath = makeProgram;
+        }
+    } catch {
+        // Invalid or incomplete build cache:
+        // use the standard ESP-IDF build path.
+    }
+
+    if (!ninjaPath) {
+        this.output.appendLine(
+            "[BUILD] Ninja cache unavailable or incompatible. Using idf.py."
+        );
+        await this.runIdf(
+            ["build"],
+            "Building",
+            token,
+            {
+                IDF_PY_BUILD_JOBS: String(plan.jobs)
+            }
+        );
+
+        return;
+    }
+
+    if (token?.isCancellationRequested) {
+        throw new Error("Build cancelled before launch.");
+    }
+
+    this.status.setActivity("Building");
+
+    this.output.appendLine("\n[BUILD] Using direct Ninja execution.");
+    this.output.appendLine(
+        `> "${ninjaPath}" -j ${plan.jobs} -C "${buildDir}" all`
+    );
+
+    try {
+        const result = await this.runner.run({
+            command: ninjaPath,
+            args: [
+                "-j", String(plan.jobs),
+                "-C", buildDir,
+                "all"
+            ],
+            cwd: root,
+            env: {
+                ...state.variables,
+                IDF_TARGET: target
+            },
+            cancellationToken: token,
+            maxOutputCharacters: 1_000_000,
+            onOutput: (_stream, data) => this.output.append(data)
+        });
+
+        if (result.exitCode !== 0) {
+            throw new Error(
+                `Ninja build failed with exit code ${result.exitCode}. See ESP Native output.`
+            );
+        }
+    } finally {
+        this.status.setActivity("Idle");
+    }
+}
+
+
+
+        private async runIdf(
+            args: string[],
+            label: string,
+            token?: vscode.CancellationToken,
+            extraEnv: NodeJS.ProcessEnv = {}
+        ): Promise<void> {
         const state = this.getReadyEnvironment();
         const root = this.workspaceRoot();
         const target = SecurityValidator.validateTarget(
@@ -163,7 +305,11 @@ export class CommandManager implements vscode.Disposable {
                 command: python,
                 args: finalArgs,
                 cwd: root,
-                env: { ...state.variables, IDF_TARGET: target },
+                env: {
+                ...state.variables,
+                IDF_TARGET: target,
+                ...extraEnv
+            },
                 cancellationToken: token,
                 maxOutputCharacters: 1_000_000,
                 onOutput: (_stream, data) => this.output.append(data)
@@ -176,10 +322,21 @@ export class CommandManager implements vscode.Disposable {
         }
     }
 
-    private async build(): Promise<void> {
-        await this.runIdf(["build"], "Building");
-        void vscode.window.showInformationMessage("ESP-IDF build completed.");
-    }
+private async build(): Promise<void> {
+    const result = await vscode.window.withProgress({
+        location: vscode.ProgressLocation.Notification,
+        title: "ESP Native: Building",
+        cancellable: true
+    }, async (_progress, token) => {
+        return this.buildManager.build(token);
+    });
+
+    const duration = (result.durationMs / 1000).toFixed(2);
+
+    void vscode.window.showInformationMessage(
+        `ESP-IDF build completed in ${duration} seconds.`
+    );
+}
 
     private async flash(): Promise<void> {
         const port = this.serial.getSelectedPort() ||
@@ -191,21 +348,31 @@ export class CommandManager implements vscode.Disposable {
         void vscode.window.showInformationMessage("ESP32 flash completed.");
     }
 
-    private async monitor(): Promise<void> {
-        const state = this.getReadyEnvironment();
-        const port = this.serial.getSelectedPort() ||
-            this.config().get<string>("port", "");
-        if (!port) throw new Error("Select a serial port first.");
-        SecurityValidator.validateSerialPort(port);
-        const baudRate = this.config().get<number>("baudRate", 115200);
-        await this.serial.startMonitor({
-            idfPath: state.idf!.path,
-            pythonEnvPath: state.paths!.pythonEnvPath,
-            toolsPath: state.paths!.toolsPath,
-            baudRate,
-            environment: state.variables!
-        });
-    }
+
+private async monitor(): Promise<void> {
+    const state = this.getReadyEnvironment();
+    const root = this.workspaceRoot();
+
+    const port = this.serial.getSelectedPort() ||
+        this.config().get<string>("port", "");
+
+    if (!port) throw new Error("Select a serial port first.");
+
+    SecurityValidator.validateSerialPort(port);
+
+    const baudRate = this.config().get<number>("baudRate", 115200);
+
+    await this.serial.startMonitor({
+        idfPath: state.idf!.path,
+        pythonEnvPath: state.paths!.pythonEnvPath,
+        toolsPath: state.paths!.toolsPath,
+        projectDirectory: root,
+        buildDirectory: this.getBuildDirectory(),
+        baudRate,
+        environment: state.variables!
+    });
+}
+
 
     private async buildFlashMonitor(): Promise<void> {
         await this.build();
