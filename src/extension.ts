@@ -6,6 +6,9 @@ import { SerialManager } from "./serial/SerialManager";
 import { StatusBarManager } from "./statusbar/StatusBarManager";
 import { CommandManager } from "./commands/CommandManager";
 import { EspNativeViewProvider } from "./views/EspNativeViewProvider";
+import { ComponentMarketplace } from "./component-manager/ComponentMarketplace";
+import { ComponentCommands } from "./component-manager/ComponentCommands";
+import { ComponentViewProvider } from "./views/ComponentViewProvider";
 
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel("ESP Native");
@@ -27,10 +30,26 @@ export function activate(context: vscode.ExtensionContext): void {
         serial
     );
 
+    const componentMarketplace = new ComponentMarketplace();
+    const componentViewProvider = new ComponentViewProvider(componentMarketplace);
+    const componentCommands = new ComponentCommands(
+        componentMarketplace,
+        () => componentViewProvider.refresh(),
+        output
+    );
+
     const treeView = vscode.window.createTreeView(
         "espNative.sidebar",
         {
             treeDataProvider: viewProvider,
+            showCollapseAll: false
+        }
+    );
+
+    const componentTreeView = vscode.window.createTreeView(
+        "espNative.components",
+        {
+            treeDataProvider: componentViewProvider,
             showCollapseAll: false
         }
     );
@@ -53,6 +72,9 @@ export function activate(context: vscode.ExtensionContext): void {
     context.subscriptions.push(
         output,
         commands,
+        componentCommands,
+        componentViewProvider,
+        componentTreeView,
         serial,
         status,
         viewProvider,

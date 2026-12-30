@@ -1,4 +1,3 @@
-
 {
   "name": "esp-native",
   "displayName": "ESP Native",
@@ -37,6 +36,10 @@
         {
           "id": "espNative.sidebar",
           "name": "ESP Native"
+        },
+        {
+          "id": "espNative.components",
+          "name": "Components"
         }
       ]
     },
@@ -88,6 +91,22 @@
       {
         "command": "espNative.configureBuild",
         "title": "ESP Native: Configure Build"
+      },
+      {
+        "command": "espNative.browseComponents",
+        "title": "ESP Native: Browse Component Marketplace"
+      },
+      {
+        "command": "espNative.installComponent",
+        "title": "ESP Native: Install Component"
+      },
+      {
+        "command": "espNative.uninstallComponent",
+        "title": "ESP Native: Uninstall Component"
+      },
+      {
+        "command": "espNative.refreshComponents",
+        "title": "ESP Native: Refresh Components"
       }
     ],
     "menus": {
@@ -95,6 +114,11 @@
         {
           "command": "espNative.refreshView",
           "when": "view == espNative.sidebar",
+          "group": "navigation"
+        },
+        {
+          "command": "espNative.refreshComponents",
+          "when": "view == espNative.components",
           "group": "navigation"
         }
       ]
@@ -107,26 +131,23 @@
           "default": "",
           "description": "ESP-IDF v6.1.1 checkout directory."
         },
-
-"espNative.buildJobsMode": {
-    "type": "string",
-    "enum": [
-        "automatic",
-        "manual",
-        "turbo"
-    ],
-    "default": "automatic",
-    "description": "Select automatic, manual or maximum-performance turbo build parallelism."
-},
-"espNative.buildJobs": {
-  "type": "integer",
-  "default": 4,
-  "minimum": 1,
-  "maximum": 64,
-  "description": "Number of parallel build jobs when manual mode is enabled."
-},
-
-
+        "espNative.buildJobsMode": {
+          "type": "string",
+          "enum": [
+            "automatic",
+            "manual",
+            "turbo"
+          ],
+          "default": "automatic",
+          "description": "Select automatic, manual or maximum-performance turbo build parallelism."
+        },
+        "espNative.buildJobs": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 64,
+          "description": "Number of parallel build jobs when manual mode is enabled."
+        },
         "espNative.pythonPath": {
           "type": "string",
           "default": "",
@@ -176,12 +197,12 @@
         "espNative.buildStorageMode": {
           "type": "string",
           "enum": [
-              "automatic",
-              "ssd"
+            "automatic",
+            "ssd"
           ],
           "default": "ssd",
           "description": "Select build storage backend."
-      }
+        }
       }
     }
   },
