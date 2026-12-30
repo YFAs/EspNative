@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <g stroke="#C5C5C5" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Board outline -->
+    <rect x="4.25" y="2.25" width="15.5" height="19.5" rx="2.1"/>
+    <!-- Antenna / radio waves -->
+    <path d="M9.1 6.15a4.1 4.1 0 0 1 5.8 0"/>
+    <path d="M10.65 7.65a1.9 1.9 0 0 1 2.7 0"/>
+    <circle cx="12" cy="9.15" r=".55" fill="#C5C5C5" stroke="none"/>
+    <!-- Main ESP module -->
+    <rect x="7.4" y="10.45" width="9.2" height="5.25" rx=".8"/>
+    <path d="M8.6 11.65h6.8M8.6 12.95h4.4" opacity=".7"/>
+    <!-- Side pin rows -->
+    <path d="M2.5 5.1h1.75M2.5 7.6h1.75M2.5 10.1h1.75M2.5 12.6h1.75M2.5 15.1h1.75M2.5 17.6h1.75"/>
+    <path d="M19.75 5.1h1.75M19.75 7.6h1.75M19.75 10.1h1.75M19.75 12.6h1.75M19.75 15.1h1.75M19.75 17.6h1.75"/>
+    <!-- USB connector -->
+    <path d="M9.2 21.75v-1.3h5.6v1.3"/>
+    <path d="M10.1 20.45v-.75h3.8v.75"/>
+    <!-- Status LED -->
+    <circle cx="16.65" cy="18.1" r=".65" fill="#C5C5C5" stroke="none"/>
+  </g>
+</svg>

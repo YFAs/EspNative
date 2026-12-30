@@ -1,3 +1,4 @@
+
 {
   "name": "esp-native",
   "displayName": "ESP Native",
@@ -22,6 +23,23 @@
     "vscode:prepublish": "npm run compile"
   },
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "espNative",
+          "title": "ESP Native",
+          "icon": "resources/esp-native.svg"
+        }
+      ]
+    },
+    "views": {
+      "espNative": [
+        {
+          "id": "espNative.sidebar",
+          "name": "ESP Native"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "espNative.setupEnvironment",
@@ -58,8 +76,29 @@
       {
         "command": "espNative.doctor",
         "title": "ESP Native: Doctor"
+      },
+      {
+        "command": "espNative.openSettings",
+        "title": "ESP Native: Open Settings"
+      },
+      {
+        "command": "espNative.refreshView",
+        "title": "ESP Native: Refresh View"
+      },
+      {
+        "command": "espNative.configureBuild",
+        "title": "ESP Native: Configure Build"
       }
     ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "espNative.refreshView",
+          "when": "view == espNative.sidebar",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "ESP Native",
       "properties": {
@@ -68,6 +107,26 @@
           "default": "",
           "description": "ESP-IDF v6.1.1 checkout directory."
         },
+
+"espNative.buildJobsMode": {
+    "type": "string",
+    "enum": [
+        "automatic",
+        "manual",
+        "turbo"
+    ],
+    "default": "automatic",
+    "description": "Select automatic, manual or maximum-performance turbo build parallelism."
+},
+"espNative.buildJobs": {
+  "type": "integer",
+  "default": 4,
+  "minimum": 1,
+  "maximum": 64,
+  "description": "Number of parallel build jobs when manual mode is enabled."
+},
+
+
         "espNative.pythonPath": {
           "type": "string",
           "default": "",
@@ -76,7 +135,7 @@
         "espNative.toolsPath": {
           "type": "string",
           "default": "",
-          "description": "ESP-IDF tools directory, e.g. C:\\\\ESP32\\\\TOOLCHAIN."
+          "description": "ESP-IDF tools directory, e.g. C:\\ESP32\\TOOLCHAIN."
         },
         "espNative.pythonEnvPath": {
           "type": "string",
@@ -113,7 +172,16 @@
           "type": "boolean",
           "default": true,
           "description": "Install ESP-IDF tools for ESP32-S3 and ESP32-C3 during setup."
-        }
+        },
+        "espNative.buildStorageMode": {
+          "type": "string",
+          "enum": [
+              "automatic",
+              "ssd"
+          ],
+          "default": "ssd",
+          "description": "Select build storage backend."
+      }
       }
     }
   },

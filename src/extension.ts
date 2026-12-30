@@ -1,9 +1,11 @@
+
 import * as vscode from "vscode";
 import { ProcessRunner } from "./core/ProcessRunner";
 import { EnvironmentManager } from "./environment/EnvironmentManager";
 import { SerialManager } from "./serial/SerialManager";
 import { StatusBarManager } from "./statusbar/StatusBarManager";
 import { CommandManager } from "./commands/CommandManager";
+import { EspNativeViewProvider } from "./views/EspNativeViewProvider";
 
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel("ESP Native");
@@ -11,18 +13,56 @@ export function activate(context: vscode.ExtensionContext): void {
     const environment = new EnvironmentManager(runner);
     const serial = new SerialManager();
     const status = new StatusBarManager();
+
     const commands = new CommandManager(
-        runner, output, environment, serial, status
+        runner,
+        output,
+        environment,
+        serial,
+        status
+    );
+
+    const viewProvider = new EspNativeViewProvider(
+        environment,
+        serial
+    );
+
+    const treeView = vscode.window.createTreeView(
+        "espNative.sidebar",
+        {
+            treeDataProvider: viewProvider,
+            showCollapseAll: false
+        }
+    );
+
+    const openSettings = vscode.commands.registerCommand(
+        "espNative.openSettings",
+        async () => {
+            await vscode.commands.executeCommand(
+                "workbench.action.openSettings",
+                "@ext:local.esp-native"
+            );
+        }
+    );
+
+    const refreshView = vscode.commands.registerCommand(
+        "espNative.refreshView",
+        () => viewProvider.refresh()
     );
 
     context.subscriptions.push(
         output,
         commands,
         serial,
-        status
+        status,
+        viewProvider,
+        treeView,
+        openSettings,
+        refreshView
     );
 
     const config = vscode.workspace.getConfiguration("espNative");
+
     status.setTarget(config.get<string>("target", "esp32s3"));
     status.setPort(config.get<string>("port", "") || undefined);
     status.setEnvironment(false);

@@ -1,6 +1,8 @@
+
 import * as path from "node:path";
 import { access, mkdir, readFile } from "node:fs/promises";
 import * as vscode from "vscode";
+
 import { ProcessRunner } from "../core/ProcessRunner";
 import { SecurityValidator } from "../core/SecurityValidator";
 import { EnvironmentManager } from "../environment/EnvironmentManager";
@@ -8,17 +10,24 @@ import { SerialManager } from "../serial/SerialManager";
 import { StatusBarManager } from "../statusbar/StatusBarManager";
 import { BuildManager } from "../build/BuildManager";
 import { AdaptiveBuildScheduler } from "../build/AdaptiveBuildScheduler";
+import { BuildStorageManager } from "../build/storage/BuildStorageManager";
+import type { BuildStorageMode } from "../build/storage/StorageTypes";
 
+type BuildJobsMode = "automatic" | "manual" | "turbo";
 
 export class CommandManager implements vscode.Disposable {
     private readonly disposables: vscode.Disposable[] = [];
+
     private readonly runner: ProcessRunner;
     private readonly output: vscode.OutputChannel;
     private readonly environment: EnvironmentManager;
     private readonly serial: SerialManager;
     private readonly status: StatusBarManager;
+    
+
     private readonly buildManager: BuildManager;
     private readonly buildScheduler = new AdaptiveBuildScheduler();
+    private readonly buildStorage = new BuildStorageManager();
 
     public constructor(
         runner: ProcessRunner,
@@ -32,11 +41,13 @@ export class CommandManager implements vscode.Disposable {
         this.environment = environment;
         this.serial = serial;
         this.status = status;
+
         this.buildManager = new BuildManager(
             (token?: vscode.CancellationToken) =>
                 this.runBuild(token),
             this.output
         );
+
         this.register();
     }
 
@@ -50,18 +61,27 @@ export class CommandManager implements vscode.Disposable {
         this.command("espNative.buildFlashMonitor", () => this.buildFlashMonitor());
         this.command("espNative.clean", () => this.clean());
         this.command("espNative.doctor", () => this.doctor());
+        this.command("espNative.configureBuild", () => this.configureBuild());
     }
 
-    private command(id: string, callback: () => Promise<void>): void {
-        this.disposables.push(vscode.commands.registerCommand(id, async () => {
-            try {
-                await callback();
-            } catch (error) {
-                const message = error instanceof Error ? error.message : String(error);
-                this.output.appendLine(`[ERROR] ${message}`);
-                void vscode.window.showErrorMessage(message);
-            }
-        }));
+    private command(
+        id: string,
+        callback: () => Promise<void>
+    ): void {
+        this.disposables.push(
+            vscode.commands.registerCommand(id, async () => {
+                try {
+                    await callback();
+                } catch (error) {
+                    const message = error instanceof Error
+                        ? error.message
+                        : String(error);
+
+                    this.output.appendLine(`[ERROR] ${message}`);
+                    void vscode.window.showErrorMessage(message);
+                }
+            })
+        );
     }
 
     private config() {
@@ -70,24 +90,216 @@ export class CommandManager implements vscode.Disposable {
 
     private workspaceRoot(): string {
         const folder = vscode.workspace.workspaceFolders?.[0];
-        if (!folder) throw new Error("Open an ESP-IDF project folder first.");
+
+        if (!folder) {
+            throw new Error("Open an ESP-IDF project folder first.");
+        }
+
         return folder.uri.fsPath;
     }
 
-    private getBuildDirectory(): string {
-        const root = this.workspaceRoot();
-        const configured = this.config().get<string>("buildDirectory", ".esp-native/build");
-        return SecurityValidator.resolveInside(root, configured);
+private getBuildDirectory(): string {
+    const root = this.workspaceRoot();
+
+    const configured = this.config().get<string>(
+        "buildDirectory",
+        ".esp-native/build"
+    );
+
+    const configuredMode = this.config().get<string>(
+        "buildStorageMode",
+        "automatic"
+    );
+
+    const mode: BuildStorageMode =
+        configuredMode === "ssd" ? "ssd" : "automatic";
+
+    const storage = this.buildStorage.resolve({
+        workspaceRoot: root,
+        mode,
+        ssdDirectory: configured
+    });
+
+    return storage.directory;
+}
+
+    // ---------------------------------------------------------
+    // BUILD CONFIGURATION
+    // ---------------------------------------------------------
+
+    private async configureBuild(): Promise<void> {
+        const config = this.config();
+
+        const selected = await vscode.window.showQuickPick(
+            [
+                {
+                    label: "Automatic",
+                    description: "Calculate jobs according to CPU and available RAM.",
+                    value: "automatic" as const
+                },
+                {
+                    label: "Manual",
+                    description: "Specify the number of parallel build jobs.",
+                    value: "manual" as const
+                },
+                {
+                    label: "Turbo",
+                    description: "Maximum CPU parallelism with an aggressive RAM budget.",
+                    value: "turbo" as const
+                }
+            ],
+            {
+                title: "Build Configuration",
+                placeHolder: "Select build parallelism mode",
+                matchOnDescription: true
+            }
+        );
+
+        if (!selected) {
+            return;
+        }
+
+        if (selected.value === "automatic") {
+            await config.update(
+                "buildJobsMode",
+                "automatic",
+                vscode.ConfigurationTarget.Workspace
+            );
+
+            void vscode.window.showInformationMessage(
+                "Build mode set to Automatic."
+            );
+
+            return;
+        }
+
+        if (selected.value === "turbo") {
+    await config.update(
+        "buildJobsMode",
+        "turbo",
+        vscode.ConfigurationTarget.Workspace
+    );
+
+    void vscode.window.showInformationMessage(
+        "Build mode set to Turbo."
+    );
+
+    return;
+}
+
+        const currentJobs = config.get<number>("buildJobs", 4);
+
+        const input = await vscode.window.showInputBox({
+            title: "Manual Build Jobs",
+            prompt: "Enter the number of parallel build jobs (1–64).",
+            value: String(currentJobs),
+            validateInput: value => {
+                if (!/^\d+$/.test(value.trim())) {
+                    return "Enter a whole number between 1 and 64.";
+                }
+
+                const jobs = Number(value);
+
+                if (jobs < 1 || jobs > 64) {
+                    return "Enter a number between 1 and 64.";
+                }
+
+                return undefined;
+            }
+        });
+
+        if (input === undefined) {
+            return;
+        }
+
+        const jobs = Number(input);
+
+        await config.update(
+            "buildJobs",
+            jobs,
+            vscode.ConfigurationTarget.Workspace
+        );
+
+        await config.update(
+            "buildJobsMode",
+            "manual",
+            vscode.ConfigurationTarget.Workspace
+        );
+
+        void vscode.window.showInformationMessage(
+            `Build mode set to Manual (${jobs} jobs).`
+        );
     }
+
+
+private getBuildJobs(): {
+    mode: BuildJobsMode;
+    jobs: number;
+    plan: ReturnType<AdaptiveBuildScheduler["calculate"]>;
+} {
+    const config = this.config();
+
+    const configuredMode = config.get<string>(
+        "buildJobsMode",
+        "automatic"
+    );
+
+    const mode: BuildJobsMode =
+        configuredMode === "manual"
+            ? "manual"
+            : configuredMode === "turbo"
+                ? "turbo"
+                : "automatic";
+
+    const plan = mode === "turbo"
+        ? this.buildScheduler.calculateTurbo()
+        : this.buildScheduler.calculate();
+
+    if (mode === "automatic" || mode === "turbo") {
+        return {
+            mode,
+            jobs: plan.jobs,
+            plan
+        };
+    }
+
+    const manualJobs = config.get<number>("buildJobs", 4);
+
+    if (
+        !Number.isInteger(manualJobs) ||
+        manualJobs < 1 ||
+        manualJobs > 64
+    ) {
+        throw new Error(
+            "Invalid manual build job count. Expected a whole number between 1 and 64."
+        );
+    }
+
+    return {
+        mode,
+        jobs: manualJobs,
+        plan
+    };
+}
+
+
+    // ---------------------------------------------------------
+    // ENVIRONMENT
+    // ---------------------------------------------------------
 
     private async setupEnvironment(): Promise<void> {
         const config = this.config();
+
         const idfPath = config.get<string>("idfPath", "");
         const toolsPath = config.get<string>("toolsPath", "");
+
         const pythonEnvPath = config.get<string>(
             "pythonEnvPath",
-            toolsPath ? path.join(toolsPath, "python_env", "idf6.1_py3.15") : ""
+            toolsPath
+                ? path.join(toolsPath, "python_env", "idf6.1_py3.15")
+                : ""
         );
+
         if (!idfPath || !toolsPath || !pythonEnvPath) {
             throw new Error(
                 "Configure espNative.idfPath, espNative.toolsPath and espNative.pythonEnvPath in Settings."
@@ -95,29 +307,54 @@ export class CommandManager implements vscode.Disposable {
         }
 
         const tokenSource = new vscode.CancellationTokenSource();
-        await vscode.window.withProgress({
-            location: vscode.ProgressLocation.Notification,
-            title: "Setting up ESP-IDF 6.1.1 environment",
-            cancellable: true
-        }, async (_progress, token) => {
-            const subscription = token.onCancellationRequested(() => tokenSource.cancel());
-            try {
-                const state = await this.environment.setup({
-                    idfPath,
-                    toolsPath,
-                    pythonPath: config.get<string>("pythonPath", "") || undefined,
-                    pythonEnvPath,
-                    installTools: config.get<boolean>("installTools", true)
-                }, tokenSource.token);
-                this.status.setEnvironment(state.ready);
-                this.output.appendLine("ESP-IDF environment setup completed.");
-                void vscode.window.showInformationMessage("ESP-IDF environment is ready.");
-            } finally {
-                subscription.dispose();
-                tokenSource.dispose();
+
+        await vscode.window.withProgress(
+            {
+                location: vscode.ProgressLocation.Notification,
+                title: "Setting up ESP-IDF 6.1.1 environment",
+                cancellable: true
+            },
+            async (_progress, token) => {
+                const subscription = token.onCancellationRequested(
+                    () => tokenSource.cancel()
+                );
+
+                try {
+                    const state = await this.environment.setup(
+                        {
+                            idfPath,
+                            toolsPath,
+                            pythonPath:
+                                config.get<string>("pythonPath", "") || undefined,
+                            pythonEnvPath,
+                            installTools: config.get<boolean>(
+                                "installTools",
+                                true
+                            )
+                        },
+                        tokenSource.token
+                    );
+
+                    this.status.setEnvironment(state.ready);
+
+                    this.output.appendLine(
+                        "ESP-IDF environment setup completed."
+                    );
+
+                    void vscode.window.showInformationMessage(
+                        "ESP-IDF environment is ready."
+                    );
+                } finally {
+                    subscription.dispose();
+                    tokenSource.dispose();
+                }
             }
-        });
+        );
     }
+
+    // ---------------------------------------------------------
+    // TARGET AND SERIAL PORT
+    // ---------------------------------------------------------
 
     private async selectTarget(): Promise<void> {
         const selected = await vscode.window.showQuickPick(
@@ -125,254 +362,403 @@ export class CommandManager implements vscode.Disposable {
                 { label: "ESP32-S3", value: "esp32s3" },
                 { label: "ESP32-C3", value: "esp32c3" }
             ],
-            { title: "Select ESP target" }
+            {
+                title: "Select ESP target"
+            }
         );
-        if (!selected) return;
+
+        if (!selected) {
+            return;
+        }
+
         const target = SecurityValidator.validateTarget(selected.value);
-        await this.config().update("target", target, vscode.ConfigurationTarget.Workspace);
+
+        await this.config().update(
+            "target",
+            target,
+            vscode.ConfigurationTarget.Workspace
+        );
+
         this.status.setTarget(target);
-        void vscode.window.showInformationMessage(`Target set to ${target}.`);
+
+        void vscode.window.showInformationMessage(
+            `Target set to ${target}.`
+        );
     }
 
     private async selectPort(): Promise<void> {
         const port = await this.serial.selectPort();
-        if (!port) return;
-        await this.config().update("port", port, vscode.ConfigurationTarget.Workspace);
+
+        if (!port) {
+            return;
+        }
+
+        await this.config().update(
+            "port",
+            port,
+            vscode.ConfigurationTarget.Workspace
+        );
+
         this.status.setPort(port);
-        void vscode.window.showInformationMessage(`Serial port selected: ${port}`);
+
+        void vscode.window.showInformationMessage(
+            `Serial port selected: ${port}`
+        );
     }
+
+    // ---------------------------------------------------------
+    // ENVIRONMENT STATE
+    // ---------------------------------------------------------
 
     private getReadyEnvironment() {
         const state = this.environment.getState();
-        if (!state?.ready || !state.idf || !state.paths || !state.variables) {
-            throw new Error("ESP-IDF environment is not ready. Run Setup Environment first.");
+
+        if (
+            !state?.ready ||
+            !state.idf ||
+            !state.paths ||
+            !state.variables
+        ) {
+            throw new Error(
+                "ESP-IDF environment is not ready. Run Setup Environment first."
+            );
         }
+
         return state;
     }
 
+    // ---------------------------------------------------------
+    // BUILD ENGINE
+    // ---------------------------------------------------------
 
-
-private async runBuild(
-    token?: vscode.CancellationToken
-): Promise<void> {
-    const state = this.getReadyEnvironment();
-    const root = this.workspaceRoot();
-
-    const target = SecurityValidator.validateTarget(
-        this.config().get<string>("target", "esp32s3")
-    );
-
-    const buildDir = this.getBuildDirectory();
-    const plan = this.buildScheduler.calculate();
-
-    this.output.appendLine("\n[BUILD] Adaptive resource allocation");
-    this.output.appendLine(
-        `CPU: ${plan.logicalProcessors} logical processors`
-    );
-    this.output.appendLine(
-        `RAM: ${plan.availableMemoryGB} GB available / ${plan.totalMemoryGB} GB total`
-    );
-    this.output.appendLine(
-        `RAM reserve: ${plan.reservedMemoryGB} GB`
-    );
-    this.output.appendLine(
-        `Memory job limit: ${plan.memoryJobLimit}`
-    );
-    this.output.appendLine(
-        `Selected parallel jobs: ${plan.jobs}`
-    );
-
-    const cachePath = path.join(buildDir, "CMakeCache.txt");
-    const ninjaBuildPath = path.join(buildDir, "build.ninja");
-
-    let ninjaPath: string | undefined;
-
-    try {
-        await Promise.all([
-            access(cachePath),
-            access(ninjaBuildPath)
-        ]);
-
-        const cache = await readFile(cachePath, "utf8");
-
-        const getCacheValue = (key: string): string | undefined => {
-            const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-            const match = cache.match(
-                new RegExp(`^${escapedKey}:[^=]*=(.*)$`, "m")
-            );
-
-            return match?.[1]?.trim();
-        };
-
-        const generator = getCacheValue("CMAKE_GENERATOR");
-        const cachedTarget = getCacheValue("IDF_TARGET");
-        const makeProgram = getCacheValue("CMAKE_MAKE_PROGRAM");
-
-        if (
-            generator === "Ninja" &&
-            cachedTarget === target &&
-            makeProgram
-        ) {
-            await access(makeProgram);
-            ninjaPath = makeProgram;
-        }
-    } catch {
-        // Invalid or incomplete build cache:
-        // use the standard ESP-IDF build path.
-    }
-
-    if (!ninjaPath) {
-        this.output.appendLine(
-            "[BUILD] Ninja cache unavailable or incompatible. Using idf.py."
-        );
-        await this.runIdf(
-            ["build"],
-            "Building",
-            token,
-            {
-                IDF_PY_BUILD_JOBS: String(plan.jobs)
-            }
-        );
-
-        return;
-    }
-
-    if (token?.isCancellationRequested) {
-        throw new Error("Build cancelled before launch.");
-    }
-
-    this.status.setActivity("Building");
-
-    this.output.appendLine("\n[BUILD] Using direct Ninja execution.");
-    this.output.appendLine(
-        `> "${ninjaPath}" -j ${plan.jobs} -C "${buildDir}" all`
-    );
-
-    try {
-        const result = await this.runner.run({
-            command: ninjaPath,
-            args: [
-                "-j", String(plan.jobs),
-                "-C", buildDir,
-                "all"
-            ],
-            cwd: root,
-            env: {
-                ...state.variables,
-                IDF_TARGET: target
-            },
-            cancellationToken: token,
-            maxOutputCharacters: 1_000_000,
-            onOutput: (_stream, data) => this.output.append(data)
-        });
-
-        if (result.exitCode !== 0) {
-            throw new Error(
-                `Ninja build failed with exit code ${result.exitCode}. See ESP Native output.`
-            );
-        }
-    } finally {
-        this.status.setActivity("Idle");
-    }
-}
-
-
-
-        private async runIdf(
-            args: string[],
-            label: string,
-            token?: vscode.CancellationToken,
-            extraEnv: NodeJS.ProcessEnv = {}
-        ): Promise<void> {
+    private async runBuild(
+        token?: vscode.CancellationToken
+    ): Promise<void> {
         const state = this.getReadyEnvironment();
         const root = this.workspaceRoot();
+
         const target = SecurityValidator.validateTarget(
             this.config().get<string>("target", "esp32s3")
         );
+
         const buildDir = this.getBuildDirectory();
-        await mkdir(buildDir, { recursive: true });
-        const python = process.platform === "win32"
-            ? path.join(state.paths!.pythonEnvPath, "Scripts", "python.exe")
-            : path.join(state.paths!.pythonEnvPath, "bin", "python");
-        const idfPy = path.join(state.idf!.path, "tools", "idf.py");
-        const finalArgs = [
-            idfPy, "-B", buildDir, "-D", `IDF_TARGET=${target}`, ...args
-        ];
-        this.status.setActivity(label);
-        this.output.appendLine(`\n> idf.py ${finalArgs.slice(1).join(" ")}`);
+
+        const allocation = this.getBuildJobs();
+        const { mode, jobs, plan } = allocation;
+
+        this.output.appendLine(
+            "\n[BUILD] Build resource allocation"
+        );
+
+        this.output.appendLine(`Mode: ${mode.toUpperCase()}`);
+
+        this.output.appendLine(
+            `CPU: ${plan.logicalProcessors} logical processors`
+        );
+
+        this.output.appendLine(
+            `RAM: ${plan.availableMemoryGB} GB available / ${plan.totalMemoryGB} GB total`
+        );
+
+        this.output.appendLine(
+            `RAM reserve: ${plan.reservedMemoryGB} GB`
+        );
+
+        this.output.appendLine(
+            `Memory job limit: ${plan.memoryJobLimit}`
+        );
+
+        this.output.appendLine(
+            `Selected parallel jobs: ${jobs}`
+        );
+
+        if (mode === "automatic" || mode === "turbo") {
+            this.output.appendLine(
+                `${mode === "turbo" ? "Turbo" : "Automatic"} reason: ${plan.reason}`
+            );
+        }
+
+        const cachePath = path.join(
+            buildDir,
+            "CMakeCache.txt"
+        );
+
+        const ninjaBuildPath = path.join(
+            buildDir,
+            "build.ninja"
+        );
+
+        let ninjaPath: string | undefined;
+
+        try {
+            await Promise.all([
+                access(cachePath),
+                access(ninjaBuildPath)
+            ]);
+
+            const cache = await readFile(cachePath, "utf8");
+
+            const getCacheValue = (
+                key: string
+            ): string | undefined => {
+                const escapedKey = key.replace(
+                    /[.*+?^${}()|[\]\\]/g,
+                    "\\$&"
+                );
+
+                const match = cache.match(
+                    new RegExp(`^${escapedKey}:[^=]*=(.*)$`, "m")
+                );
+
+                return match?.[1]?.trim();
+            };
+
+            const generator = getCacheValue("CMAKE_GENERATOR");
+            const cachedTarget = getCacheValue("IDF_TARGET");
+            const makeProgram = getCacheValue("CMAKE_MAKE_PROGRAM");
+
+            if (
+                generator === "Ninja" &&
+                cachedTarget === target &&
+                makeProgram
+            ) {
+                await access(makeProgram);
+                ninjaPath = makeProgram;
+            }
+        } catch {
+            // Invalid or incomplete build cache:
+            // use the standard ESP-IDF build path.
+        }
+
+        if (!ninjaPath) {
+            this.output.appendLine(
+                "[BUILD] Ninja cache unavailable or incompatible. Using idf.py."
+            );
+
+            await this.runIdf(
+                ["build"],
+                "Building",
+                token,
+                {
+                    IDF_PY_BUILD_JOBS: String(jobs)
+                }
+            );
+
+            return;
+        }
+
+        if (token?.isCancellationRequested) {
+            throw new Error("Build cancelled before launch.");
+        }
+
+        this.status.setActivity("Building");
+
+        this.output.appendLine(
+            "\n[BUILD] Using direct Ninja execution."
+        );
+
+        this.output.appendLine(
+            `> "${ninjaPath}" -j ${jobs} -C "${buildDir}" all`
+        );
+
         try {
             const result = await this.runner.run({
-                command: python,
-                args: finalArgs,
+                command: ninjaPath,
+                args: [
+                    "-j",
+                    String(jobs),
+                    "-C",
+                    buildDir,
+                    "all"
+                ],
                 cwd: root,
                 env: {
-                ...state.variables,
-                IDF_TARGET: target,
-                ...extraEnv
-            },
+                    ...state.variables,
+                    IDF_TARGET: target
+                },
                 cancellationToken: token,
                 maxOutputCharacters: 1_000_000,
-                onOutput: (_stream, data) => this.output.append(data)
+                onOutput: (_stream, data) =>
+                    this.output.append(data)
             });
+
             if (result.exitCode !== 0) {
-                throw new Error(`${label} failed with exit code ${result.exitCode}. See ESP Native output.`);
+                throw new Error(
+                    `Ninja build failed with exit code ${result.exitCode}. See ESP Native output.`
+                );
             }
         } finally {
             this.status.setActivity("Idle");
         }
     }
 
-private async build(): Promise<void> {
-    const result = await vscode.window.withProgress({
-        location: vscode.ProgressLocation.Notification,
-        title: "ESP Native: Building",
-        cancellable: true
-    }, async (_progress, token) => {
-        return this.buildManager.build(token);
-    });
+    // ---------------------------------------------------------
+    // ESP-IDF COMMAND EXECUTION
+    // ---------------------------------------------------------
 
-    const duration = (result.durationMs / 1000).toFixed(2);
+    private async runIdf(
+        args: string[],
+        label: string,
+        token?: vscode.CancellationToken,
+        extraEnv: NodeJS.ProcessEnv = {}
+    ): Promise<void> {
+        const state = this.getReadyEnvironment();
+        const root = this.workspaceRoot();
 
-    void vscode.window.showInformationMessage(
-        `ESP-IDF build completed in ${duration} seconds.`
-    );
-}
+        const target = SecurityValidator.validateTarget(
+            this.config().get<string>("target", "esp32s3")
+        );
+
+        const buildDir = this.getBuildDirectory();
+
+        await mkdir(buildDir, { recursive: true });
+
+        const python = process.platform === "win32"
+            ? path.join(
+                state.paths!.pythonEnvPath,
+                "Scripts",
+                "python.exe"
+            )
+            : path.join(
+                state.paths!.pythonEnvPath,
+                "bin",
+                "python"
+            );
+
+        const idfPy = path.join(
+            state.idf!.path,
+            "tools",
+            "idf.py"
+        );
+
+        const finalArgs = [
+            idfPy,
+            "-B",
+            buildDir,
+            "-D",
+            `IDF_TARGET=${target}`,
+            ...args
+        ];
+
+        this.status.setActivity(label);
+
+        this.output.appendLine(
+            `\n> idf.py ${finalArgs.slice(1).join(" ")}`
+        );
+
+        try {
+            const result = await this.runner.run({
+                command: python,
+                args: finalArgs,
+                cwd: root,
+                env: {
+                    ...state.variables,
+                    IDF_TARGET: target,
+                    ...extraEnv
+                },
+                cancellationToken: token,
+                maxOutputCharacters: 1_000_000,
+                onOutput: (_stream, data) =>
+                    this.output.append(data)
+            });
+
+            if (result.exitCode !== 0) {
+                throw new Error(
+                    `${label} failed with exit code ${result.exitCode}. See ESP Native output.`
+                );
+            }
+        } finally {
+            this.status.setActivity("Idle");
+        }
+    }
+
+    // ---------------------------------------------------------
+    // BUILD COMMAND
+    // ---------------------------------------------------------
+
+    private async build(): Promise<void> {
+        const result = await vscode.window.withProgress(
+            {
+                location: vscode.ProgressLocation.Notification,
+                title: "ESP Native: Building",
+                cancellable: true
+            },
+            async (_progress, token) => {
+                return this.buildManager.build(token);
+            }
+        );
+
+        const duration = (
+            result.durationMs / 1000
+        ).toFixed(2);
+
+        void vscode.window.showInformationMessage(
+            `ESP-IDF build completed in ${duration} seconds.`
+        );
+    }
+
+    // ---------------------------------------------------------
+    // FLASH
+    // ---------------------------------------------------------
 
     private async flash(): Promise<void> {
         const port = this.serial.getSelectedPort() ||
             this.config().get<string>("port", "");
-        if (!port) throw new Error("Select a serial port first.");
+
+        if (!port) {
+            throw new Error("Select a serial port first.");
+        }
+
         SecurityValidator.validateSerialPort(port);
+
         await this.serial.prepareForFlash();
-        await this.runIdf(["-p", port, "flash"], "Flashing");
-        void vscode.window.showInformationMessage("ESP32 flash completed.");
+
+        await this.runIdf(
+            ["-p", port, "flash"],
+            "Flashing"
+        );
+
+        void vscode.window.showInformationMessage(
+            "ESP32 flash completed."
+        );
     }
 
+    // ---------------------------------------------------------
+    // SERIAL MONITOR
+    // ---------------------------------------------------------
 
-private async monitor(): Promise<void> {
-    const state = this.getReadyEnvironment();
-    const root = this.workspaceRoot();
+    private async monitor(): Promise<void> {
+        const state = this.getReadyEnvironment();
+        const root = this.workspaceRoot();
 
-    const port = this.serial.getSelectedPort() ||
-        this.config().get<string>("port", "");
+        const port = this.serial.getSelectedPort() ||
+            this.config().get<string>("port", "");
 
-    if (!port) throw new Error("Select a serial port first.");
+        if (!port) {
+            throw new Error("Select a serial port first.");
+        }
 
-    SecurityValidator.validateSerialPort(port);
+        SecurityValidator.validateSerialPort(port);
 
-    const baudRate = this.config().get<number>("baudRate", 115200);
+        const baudRate = this.config().get<number>(
+            "baudRate",
+            115200
+        );
 
-    await this.serial.startMonitor({
-        idfPath: state.idf!.path,
-        pythonEnvPath: state.paths!.pythonEnvPath,
-        toolsPath: state.paths!.toolsPath,
-        projectDirectory: root,
-        buildDirectory: this.getBuildDirectory(),
-        baudRate,
-        environment: state.variables!
-    });
-}
+        await this.serial.startMonitor({
+            idfPath: state.idf!.path,
+            pythonEnvPath: state.paths!.pythonEnvPath,
+            toolsPath: state.paths!.toolsPath,
+            projectDirectory: root,
+            buildDirectory: this.getBuildDirectory(),
+            baudRate,
+            environment: state.variables!
+        });
+    }
 
+    // ---------------------------------------------------------
+    // BUILD, FLASH AND MONITOR
+    // ---------------------------------------------------------
 
     private async buildFlashMonitor(): Promise<void> {
         await this.build();
@@ -380,35 +766,71 @@ private async monitor(): Promise<void> {
         await this.monitor();
     }
 
+    // ---------------------------------------------------------
+    // CLEAN BUILD
+    // ---------------------------------------------------------
+
     private async clean(): Promise<void> {
         const answer = await vscode.window.showWarningMessage(
             "Remove generated build files for this workspace?",
-            { modal: true },
+            {
+                modal: true
+            },
             "Clean Build"
         );
-        if (answer !== "Clean Build") return;
-        await this.runIdf(["fullclean"], "Cleaning");
-        void vscode.window.showInformationMessage("Build directory cleaned.");
+
+        if (answer !== "Clean Build") {
+            return;
+        }
+
+        await this.runIdf(
+            ["fullclean"],
+            "Cleaning"
+        );
+
+        void vscode.window.showInformationMessage(
+            "Build directory cleaned."
+        );
     }
+
+    // ---------------------------------------------------------
+    // DIAGNOSTICS
+    // ---------------------------------------------------------
 
     private async doctor(): Promise<void> {
         const report = await this.environment.doctor();
+
         this.output.appendLine("\nESP Native Doctor");
-        this.output.appendLine(`Timestamp: ${report.timestamp}`);
+        this.output.appendLine(
+            `Timestamp: ${report.timestamp}`
+        );
+
         for (const check of report.checks) {
             this.output.appendLine(
                 `${check.passed ? "[PASS]" : "[FAIL]"} ${check.name}: ${check.detail}`
             );
         }
+
         if (report.healthy) {
-            void vscode.window.showInformationMessage("ESP Native Doctor: all required checks passed.");
+            void vscode.window.showInformationMessage(
+                "ESP Native Doctor: all required checks passed."
+            );
         } else {
-            void vscode.window.showWarningMessage("ESP Native Doctor found environment problems. See Output: ESP Native.");
+            void vscode.window.showWarningMessage(
+                "ESP Native Doctor found environment problems. See Output: ESP Native."
+            );
         }
     }
 
+    // ---------------------------------------------------------
+    // DISPOSE
+    // ---------------------------------------------------------
+
     public dispose(): void {
-        for (const item of this.disposables) item.dispose();
+        for (const item of this.disposables) {
+            item.dispose();
+        }
+
         this.disposables.length = 0;
     }
 }

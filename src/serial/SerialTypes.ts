@@ -1,3 +1,4 @@
+
 export interface SerialPortInfo {
     readonly port: string;
     readonly description: string;
@@ -9,6 +10,8 @@ export interface SerialMonitorOptions {
     readonly idfPath: string;
     readonly pythonEnvPath: string;
     readonly toolsPath: string;
+    readonly projectDirectory: string;
+    readonly buildDirectory: string;
     readonly port: string;
     readonly baudRate: number;
     readonly environment: NodeJS.ProcessEnv;

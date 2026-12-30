@@ -1,197 +1,120 @@
 # ESP Native
 
-A native VS Code extension for ESP-IDF development targeting **ESP32-S3** and **ESP32-C3**.
+**Native ESP-IDF development workflow for Visual Studio Code**  
+**Documentation version:** 1.0  
+**Extension version documented:** 0.1.0  
+**ESP-IDF baseline:** 6.1.1  
+**Primary platform:** Windows 10 / Windows 11
 
-- ESP-IDF: pinned to **v6.1.1**
-- Python: **3.15**
-- Windows-first workflow
-- No `child_process.exec`
-- No `shell: true`
-- No external serial-port npm package
-- No telemetry
-- No OpenOCD or Unity installation requested by this extension
+ESP Native is a Visual Studio Code extension intended to make common ESP-IDF development tasks available through native VS Code commands and an Activity Bar view. It provides a managed workflow for environment setup and validation, target selection, serial-port selection, firmware builds, flashing, serial monitoring, and cleaning generated build output.
 
-> Status: source project scaffold. It must be compiled and validated on the target Windows machine before daily use. The ZIP does not contain ESP-IDF, Python, toolchains, or firmware.
+It is designed around the official ESP-IDF toolchain rather than the Arduino framework. The currently documented chip targets are **ESP32-S3** and **ESP32-C3**.
 
-## 1. Requirements
+> **Accuracy note:** This documentation is based on the ESP Native 0.1.0 implementation details and behavior recorded during development through 27 December 2026. A feature marked as implemented has supporting source or test evidence in the project history. A feature marked as partially verified has a working implementation but not exhaustive coverage across all boards and host configurations. Always treat the checked-out `package.json` and source code as the final authority if they differ from this guide.
 
-1. Windows 10/11.
-2. VS Code 1.95 or newer.
-3. Git, Node.js and npm.
-4. ESP-IDF **v6.1.1** checkout.
-5. Python **3.15** base installation.
-6. Internet access to official Espressif endpoints during environment setup.
-7. ESP32-S3 or ESP32-C3 USB serial driver.
+## At a glance
 
-This project intentionally does not install OpenOCD or Unity. The tool installation command requests the ESP32-S3 and ESP32-C3 target toolchains.
+- Native VS Code Activity Bar and TreeView interface; no custom Webview is required for the main panel.
+- ESP-IDF 6.1.1 environment validation and setup.
+- ESP32-S3 and ESP32-C3 target selection.
+- Windows serial-port discovery and selected-port management.
+- Build, Flash, Monitor, Build–Flash–Monitor, Clean Build, and Doctor commands.
+- Adaptive build parallelism: Automatic, Manual, and Turbo modes.
+- Direct Ninja build execution when the configured build directory contains a compatible Ninja/CMake build; fallback through `idf.py` when direct Ninja execution cannot be used.
+- Build artifacts remain on the configured filesystem, normally the project SSD/NTFS volume. Windows manages its own file cache.
+- Process execution uses argument arrays with `shell: false`, cancellation support, bounded captured output, and explicit validation of targets, serial-port names, URLs, and workspace-relative paths.
 
-## 2. Suggested directory layout
+## What ESP Native is — and is not
 
-This matches the previously selected ESP32 workspace layout:
+ESP Native is a workflow controller around ESP-IDF. It prepares the environment variables and executable paths needed to run Espressif's tools, invokes the ESP-IDF build/flash operations, starts the ESP-IDF serial monitor, and presents status and output through VS Code.
 
-```text
-C:\\ESP32
-├── SDK
-│   └── esp-idf
-├── TOOLCHAIN
-├── PYTHON
-│   └── idf6.1.1_py3.15
-├── BUILD
-├── PROJECTS
-└── TOOLS
-    └── esp-native
-```
+It does not replace ESP-IDF, CMake, Ninja, the Xtensa/RISC-V compiler toolchains, Python, or the device bootloader. The firmware source code remains the responsibility of the project being opened in VS Code.
 
-The extension's Python environment path is configurable. If you want to reuse the existing environment, set it to:
+The extension is not an operating-system sandbox. It validates inputs and launches child processes without a shell, but those processes still run under the current user's Windows account and inherit the permissions and access granted to that account.
 
-```text
-C:\\ESP32\\PYTHON\\idf6.1.1_py3.15
-```
+The default documented workflow does not depend on OpenOCD or the ESP-IDF Unity test framework. Debug-probe workflows and Unity-based testing are outside the current core feature set.
 
-Do not create a second virtual environment inside an existing virtual environment.
+## Main workflow
 
-## 3. Install dependencies and compile
+1. Open the root folder of an ESP-IDF project in VS Code.
+2. Configure the ESP-IDF, tools, and Python virtual-environment paths in ESP Native settings.
+3. Run **ESP Native: Setup Environment**.
+4. Select **ESP32-S3** or **ESP32-C3**.
+5. Build the project.
+6. Select the board's serial port.
+7. Flash the firmware.
+8. Start the serial monitor and inspect the device output.
 
-Extract the ZIP to:
+The complete walkthrough is in [Getting Started](docs/getting-started/quick-start.md).
 
-```text
-C:\\ESP32\\TOOLS\\esp-native
-```
+## Documentation map
 
-Open that folder in VS Code. In the integrated terminal, run:
-
-```powershell
-npm.cmd install
-npm.cmd run compile
-```
-
-Use `npm.cmd`, not `npm`, if PowerShell blocks `npm.ps1` due to execution policy.
-
-If compilation succeeds, VS Code should contain:
-
-```text
-out\\extension.js
-```
-
-## 4. Run the extension
-
-1. Open the `esp-native` folder in VS Code.
-2. Press `F5`.
-3. If prompted, select **VS Code Extension Development Host**.
-4. In the new Extension Development Host window, open an ESP-IDF project folder.
-5. Open Command Palette (`Ctrl+Shift+P`).
-6. Run **ESP Native: Setup Environment**.
-
-If F5 does not offer the Extension Development Host option, open the Run and Debug view and create a launch configuration for an Extension Host. The extension source includes no debugger-specific launch file by default.
-
-## 5. Configure settings
-
-Open Settings (`Ctrl+,`) and search for `ESP Native`.
-
-Recommended values for the existing machine layout:
-
-| Setting | Value |
+| Section | What it covers |
 |---|---|
-| `espNative.idfPath` | `C:\\ESP32\\SDK\\esp-idf` |
-| `espNative.pythonPath` | `C:\\ESP32\\PYTHON\\idf6.1.1_py3.15\\Scripts\\python.exe` or a base Python 3.15 executable |
-| `espNative.toolsPath` | `C:\\ESP32\\TOOLCHAIN` |
-| `espNative.pythonEnvPath` | `C:\\ESP32\\PYTHON\\idf6.1.1_py3.15` |
-| `espNative.target` | `esp32s3` |
-| `espNative.port` | `COM4` (only if that is the currently connected board) |
-| `espNative.baudRate` | `115200` |
+| [Getting started](docs/getting-started/requirements.md) | Requirements, installation, first project, quick start |
+| [User guide](docs/user-guide/activity-bar.md) | Activity Bar, environment setup, targets, ports, build, flash, monitor, clean, doctor |
+| [Configuration](docs/configuration/settings.md) | Extension settings, build policies, build-directory layout |
+| [Architecture](docs/architecture/overview.md) | Extension lifecycle, commands, environment, process, build and serial modules |
+| [Security](docs/security/security-model.md) | Input validation, path boundaries, child-process behavior and limitations |
+| [Troubleshooting](docs/troubleshooting/common-errors.md) | Common setup, build, Python and serial-port failures |
+| [AI development](docs/ai-development/AI_PROMPT.md) | Copy-ready prompt and rules for generating ESP-IDF projects for ESP Native |
+| [Contributing](docs/contributing/documentation-maintenance.md) | How to keep documentation aligned with code |
 
-**Python path note:** `espNative.pythonPath` is intended to identify the base Python installation. The environment manager attempts to detect a configured virtual environment and locate its base interpreter, but for a clean setup it is preferable to configure the actual base Python 3.15 executable.
+## Core commands
 
-If the configured Python environment already exists and is healthy, setup reuses it. If it is present but broken, the extension asks before recreating it.
-
-## 6. Commands
-
-| Command | Action |
+| Command Palette title | Purpose |
 |---|---|
-| Setup Environment | Validate IDF/Python, prepare venv, install IDF Python requirements and optionally toolchains |
-| Select Target | Select `esp32s3` or `esp32c3` |
-| Select Serial Port | Discover COM ports and select one |
-| Build | Run `idf.py build` |
-| Flash | Stop monitor if needed, then run `idf.py -p PORT flash` |
-| Monitor | Open an interactive VS Code terminal running `idf.py monitor` |
-| Build, Flash and Monitor | Run the three operations sequentially |
-| Clean Build | Confirm, then run `idf.py fullclean` |
-| Doctor | Check Python dependencies, ESP-IDF tools, CMake, Ninja and constraints |
+| `ESP Native: Setup Environment` | Validate and prepare the ESP-IDF environment |
+| `ESP Native: Select Target` | Select ESP32-S3 or ESP32-C3 |
+| `ESP Native: Select Serial Port` | Discover and select a serial port |
+| `ESP Native: Build` | Compile the open ESP-IDF project |
+| `ESP Native: Flash` | Upload the built firmware to the selected board |
+| `ESP Native: Monitor` | Open the ESP-IDF serial monitor |
+| `ESP Native: Build, Flash and Monitor` | Run build, flash, then monitor sequentially |
+| `ESP Native: Clean Build` | Confirm and remove generated build output through `idf.py fullclean` |
+| `ESP Native: Doctor` | Run environment diagnostics and report checks |
+| `ESP Native: Configure Build` | Select Automatic, Manual, or Turbo build parallelism |
+| `ESP Native: Open Settings` | Open ESP Native extension settings |
+| `ESP Native: Refresh View` | Refresh the ESP Native sidebar |
 
-Build artifacts are placed in the configured `espNative.buildDirectory`, which must remain inside the workspace root.
+## Supported baseline
 
-## 7. Output and diagnostics
+| Component | Documented baseline |
+|---|---|
+| VS Code API | `^1.95.0` engine requirement |
+| ESP-IDF | Exactly `6.1.1` is validated by the current IDF manager |
+| Python | Current development environment uses Python `3.15.x`; the configured IDF virtual environment is used for ESP-IDF operations |
+| Build system | CMake + Ninja |
+| C compiler targets | Xtensa for ESP32-S3; RISC-V for ESP32-C3 |
+| Chip targets | `esp32s3`, `esp32c3` |
+| Extension language | TypeScript, strict compiler configuration |
 
-Open **View → Output**, then select **ESP Native**.
+Compatibility outside this baseline must be verified before being advertised. The fact that the TypeScript implementation contains non-Windows path branches does not mean every host platform has equivalent testing or support.
 
-The output channel contains build/flash output and Doctor results. Errors are also shown as VS Code notifications.
+## Important design decisions
 
-## 8. Security design
+### Native-first interface
 
-- Child processes are launched with `spawn()` and argument arrays.
-- `shell: false` is explicit.
-- No `exec()` or `execSync()` calls are used.
-- Serial port and target values are validated against allowlists.
-- Build directory resolution prevents workspace traversal.
-- PowerShell discovery uses a fixed script encoded as UTF-16LE Base64. No user-supplied PowerShell code is evaluated.
-- ESP-IDF environment variables are applied to child processes, not the VS Code process.
-- Download URL validation is limited to the Espressif ESP-IDF GitHub repository and official Espressif package/download endpoints.
-- No telemetry implementation is included.
+The main user interface uses the VS Code Activity Bar and TreeView APIs. Commands and settings remain accessible through the standard Command Palette and Settings UI.
 
-## 9. Known limitations and validation required
+### ESP-IDF is the framework
 
-This is a Windows-first initial implementation, not a certified release.
+Projects generated for this environment should use official ESP-IDF project structure, CMake component registration, ESP-IDF drivers and services, and FreeRTOS APIs as appropriate. Arduino-specific APIs should not be introduced unless explicitly requested.
 
-Before relying on it:
+### Build files stay on disk
 
-1. Compile with `npm.cmd run compile`.
-2. Run Setup Environment and inspect the full output.
-3. Run Doctor.
-4. Confirm the S3 appears as the expected COM port.
-5. Test Monitor, keyboard input, terminal close and reconnect.
-6. Test Flash after stopping Monitor.
-7. Repeat with ESP32-C3.
-8. Test cancellation and VS Code shutdown while a process is running.
+The default build folder is `.esp-native/build`, relative to the opened workspace. The extension does not create a RAM disk, virtual drive, custom filesystem, or pinned in-memory build cache. Windows may cache file data automatically and reclaims cache memory when applications need it; ESP Native does not control that cache.
 
-The serial discovery implementation currently supports Windows COM ports. The validator recognizes the specified `/dev/tty.*` and `/dev/cu.*` forms, but non-Windows discovery is not implemented.
+### Explicit resource policy
 
-The extension does not bundle ESP-IDF or its toolchains. It calls the configured ESP-IDF checkout and Python environment.
+Automatic and Turbo modes estimate an appropriate Ninja job count from host CPU and memory observations. Manual mode uses the configured job count. These are scheduling policies, not guarantees that a particular job count is optimal for every project.
 
-## 10. Troubleshooting
+## Development status and evidence
 
-### `Python 3.15 was not found`
+The recorded environment successfully compiled and built ESP32-S3 projects with ESP-IDF 6.1.1. A recent Turbo-mode build on a machine reporting 20 logical processors and 31.71 GB total RAM selected 20 parallel jobs. A no-source-change incremental build completed in 407 ms, and a source-change build that executed nine Ninja steps completed in 7.14 seconds. These timings are examples from one specific project and machine, not benchmarks or performance guarantees.
 
-Set `espNative.pythonPath` to the absolute path of the base Python 3.15 executable. Avoid the Windows Store alias.
+See [CHANGELOG](CHANGELOG.md) for the documented baseline and recorded validation.
 
-### Constraints file missing
+## License
 
-Check that the configured `espNative.toolsPath` contains:
-
-```text
-espidf.constraints.v6.1.txt
-```
-
-Run Setup Environment again after verifying the IDF checkout and tools path.
-
-### COM port is not listed
-
-Check Windows Device Manager, USB cable, board power and CH343/USB serial driver. Close other serial monitors that may interfere with device discovery or access.
-
-### Port is busy during flash
-
-Close other serial terminal applications. The extension stops its own monitor session before flashing, but cannot safely terminate unrelated applications.
-
-### PowerShell blocks npm
-
-Use:
-
-```powershell
-npm.cmd install
-npm.cmd run compile
-```
-
-No machine-wide execution-policy change is required for those commands.
-
-## 11. License
-
-MIT. See `LICENSE`.
+The extension package metadata identifies the project license as MIT. Confirm that the repository contains the corresponding `LICENSE` file before redistributing a source archive or binary package. This documentation ZIP contains Markdown documentation only and does not add or replace a license file.

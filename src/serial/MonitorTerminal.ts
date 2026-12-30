@@ -78,11 +78,14 @@ export class MonitorTerminal implements vscode.Pseudoterminal, vscode.Disposable
             await Promise.all([access(python), access(idfPy)]);
             if (this.closed) return;
 
-            this.child = spawn(python, [
-                idfPy, "-p", this.options.port,
-                "-b", String(this.options.baudRate), "monitor"
-            ], {
-                cwd: this.options.idfPath,
+                this.child = spawn(python, [
+                    idfPy,
+                    "-B", this.options.buildDirectory,
+                    "-p", this.options.port,
+                    "-b", String(this.options.baudRate),
+                    "monitor"
+                ], {
+                cwd: this.options.projectDirectory,
                 env: {
                     ...this.options.environment,
                     IDF_PATH: this.options.idfPath,
