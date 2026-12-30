@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { get as httpsGet } from "node:https";
+import { connect as tlsConnect } from "node:tls";
 import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 
 export interface ComponentManifest {
@@ -60,57 +60,67 @@ const RAW_ROOT = "https://raw.githubusercontent.com";
 const LOCK_NAME = "esp-native.lock.json";
 
 export class ComponentMarketplace {
-    public async getCatalog(): Promise<CatalogComponent[]> {
-        const commitData = this.asRecord(await this.requestJson(
-            API_ROOT + "/repos/" + REPOSITORY + "/commits/main"
-        ));
-        const commit = commitData.sha;
 
-        if (typeof commit !== "string" || !/^[a-f0-9]{40}$/i.test(commit)) {
-            throw new Error("GitHub returned an invalid marketplace commit SHA.");
-        }
+public async getCatalog(): Promise<CatalogComponent[]> {
+    const commitData = this.asRecord(await this.requestJson(
+        API_ROOT + "/repos/" + REPOSITORY + "/commits/main"
+    ));
 
-        const registryText = await this.requestText(
-            RAW_ROOT + "/" + REPOSITORY + "/" + commit + "/components/registry.json"
-        );
-        const registry = this.asRecord(JSON.parse(registryText)) as unknown as RegistryFile;
+    const commit = commitData.sha;
 
-        if (
-            registry.schemaVersion !== 1 ||
-            registry.repository !== REPOSITORY ||
-            !Array.isArray(registry.components)
-        ) {
-            throw new Error("Marketplace registry schema is invalid or unsupported.");
-        }
-
-        const result: CatalogComponent[] = [];
-
-        for (const value of registry.components) {
-            const entry = this.validateRegistryEntry(value);
-            if (entry.status === "quarantined") {
-                continue;
-            }
-
-            if (!entry.manifest.startsWith(entry.path + "/")) {
-                throw new Error("Manifest path escapes component directory: " + entry.id);
-            }
-
-            const manifestText = await this.requestText(
-                RAW_ROOT + "/" + REPOSITORY + "/" + commit + "/" +
-                this.urlPath("components/" + entry.manifest)
-            );
-            const manifest = this.validateManifest(JSON.parse(manifestText), entry);
-
-            result.push({
-                manifest,
-                repositoryPath: entry.path,
-                commit,
-                manifestSha256: createHash("sha256").update(manifestText, "utf8").digest("hex")
-            });
-        }
-
-        return result.sort((a, b) => a.manifest.name.localeCompare(b.manifest.name));
+    if (typeof commit !== "string" || !/^[a-f0-9]{40}$/i.test(commit)) {
+        throw new Error("GitHub returned an invalid marketplace commit SHA.");
     }
+
+    const registryText = await this.requestText(
+        RAW_ROOT + "/" + REPOSITORY + "/" + commit + "/components/registry.json"
+    );
+
+    const registry = this.asRecord(JSON.parse(registryText)) as unknown as RegistryFile;
+
+    if (
+        registry.schemaVersion !== 1 ||
+        registry.repository !== REPOSITORY ||
+        !Array.isArray(registry.components)
+    ) {
+        throw new Error("Marketplace registry schema is invalid or unsupported.");
+    }
+
+    const result: CatalogComponent[] = [];
+
+    for (const value of registry.components) {
+        const entry = this.validateRegistryEntry(value);
+
+        if (entry.status === "quarantined") {
+            continue;
+        }
+
+        if (!entry.manifest.startsWith(entry.path + "/")) {
+            throw new Error("Manifest path escapes component directory: " + entry.id);
+        }
+
+        const manifestText = await this.requestText(
+            RAW_ROOT + "/" + REPOSITORY + "/" + commit + "/" +
+            this.urlPath("components/" + entry.manifest)
+        );
+
+        const manifest = this.validateManifest(JSON.parse(manifestText), entry);
+
+        result.push({
+            manifest,
+            repositoryPath: entry.path,
+            commit,
+            manifestSha256: createHash("sha256")
+                .update(manifestText, "utf8")
+                .digest("hex")
+        });
+    }
+
+    return result.sort((a, b) =>
+        a.manifest.name.localeCompare(b.manifest.name)
+    );
+}
+
 
     public async getInstalled(workspaceRoot: string): Promise<InstalledComponent[]> {
         const lock = await this.readLock(workspaceRoot);
@@ -529,35 +539,378 @@ export class ComponentMarketplace {
         return (await this.requestBuffer(url)).toString("utf8");
     }
 
-    private requestBuffer(url: string): Promise<Buffer> {
-        return new Promise((resolve, reject) => {
-            const request = httpsGet(url, {
-                headers: {
-                    "User-Agent": "ESP-Native-VSCode",
-                    "Accept": "application/vnd.github+json"
-                }
-            }, response => {
-                const status = response.statusCode ?? 0;
+private requestBuffer(url: string, redirects = 0): Promise<Buffer> {
+    if (redirects > 5) {
+        return Promise.reject(
+            new Error("Marketplace exceeded the redirect limit.")
+        );
+    }
 
-                if (status >= 300 && status < 400 && response.headers.location) {
-                    response.resume();
-                    this.requestBuffer(response.headers.location).then(resolve, reject);
-                    return;
-                }
-                if (status !== 200) {
-                    response.resume();
-                    reject(new Error("Marketplace request failed (" + status + "): " + url));
-                    return;
-                }
+    let target: URL;
 
-                const chunks: Buffer[] = [];
-                response.on("data", chunk => chunks.push(Buffer.from(chunk)));
-                response.on("end", () => resolve(Buffer.concat(chunks)));
-                response.on("error", reject);
+    try {
+        target = new URL(url);
+    } catch {
+        return Promise.reject(
+            new Error("Invalid marketplace URL: " + url)
+        );
+    }
+
+    if (target.protocol !== "https:") {
+        return Promise.reject(
+            new Error("Only HTTPS marketplace URLs are permitted.")
+        );
+    }
+
+    return new Promise((resolve, reject) => {
+        let settled = false;
+        let responseEnded = false;
+        let timer: NodeJS.Timeout | undefined;
+        let socket: ReturnType<typeof tlsConnect> | undefined;
+
+        const received: Buffer[] = [];
+        let receivedSize = 0;
+
+        const cleanup = (): void => {
+            if (timer) {
+                clearTimeout(timer);
+                timer = undefined;
+            }
+        };
+
+        const fail = (error: Error): void => {
+            if (settled) {
+                return;
+            }
+
+            settled = true;
+            cleanup();
+
+            if (socket && !socket.destroyed) {
+                socket.destroy();
+            }
+
+            reject(error);
+        };
+
+        try {
+            socket = tlsConnect({
+                host: target.hostname,
+                port: target.port ? Number(target.port) : 443,
+                servername: target.hostname,
+                rejectUnauthorized: true,
+                ALPNProtocols: ["http/1.1"]
             });
 
-            request.setTimeout(20000, () => request.destroy(new Error("Marketplace request timed out.")));
-            request.on("error", reject);
-        });
-    }
+            timer = setTimeout(() => {
+                fail(new Error(
+                    "Marketplace TLS/HTTP request timed out: " +
+                    target.hostname
+                ));
+            }, 20000);
+
+            socket.on("secureConnect", () => {
+                try {
+                    const requestPath =
+                        (target.pathname || "/") + target.search;
+
+                    const request =
+                        `GET ${requestPath} HTTP/1.1\r\n` +
+                        `Host: ${target.host}\r\n` +
+                        `User-Agent: ESP-Native-VSCode\r\n` +
+                        `Accept: application/vnd.github+json\r\n` +
+                        `Accept-Encoding: identity\r\n` +
+                        `Connection: close\r\n\r\n`;
+
+                    socket!.write(request);
+                } catch (error) {
+                    fail(
+                        error instanceof Error
+                            ? error
+                            : new Error(String(error))
+                    );
+                }
+            });
+
+            socket.on("data", (chunk: Buffer) => {
+                if (settled) {
+                    return;
+                }
+
+                receivedSize += chunk.length;
+
+                if (receivedSize > 64 * 1024 * 1024) {
+                    fail(new Error(
+                        "Marketplace response exceeds 64 MB."
+                    ));
+                    return;
+                }
+
+                received.push(Buffer.from(chunk));
+            });
+
+            socket.on("end", () => {
+                if (settled) {
+                    return;
+                }
+
+                responseEnded = true;
+
+                try {
+                    const raw = Buffer.concat(received, receivedSize);
+                    const separator = raw.indexOf(
+                        Buffer.from("\r\n\r\n")
+                    );
+
+                    if (separator < 0 || separator > 65536) {
+                        throw new Error(
+                            "Invalid or incomplete HTTP response headers."
+                        );
+                    }
+
+                    const headerText = raw
+                        .subarray(0, separator)
+                        .toString("latin1");
+
+                    const lines = headerText.split("\r\n");
+                    const statusLine = lines.shift() ?? "";
+
+                    const statusMatch = statusLine.match(
+                        /^HTTP\/1\.[01]\s+(\d{3})(?:\s|$)/
+                    );
+
+                    if (!statusMatch) {
+                        throw new Error(
+                            "Invalid HTTP response status: " + statusLine
+                        );
+                    }
+
+                    const status = Number(statusMatch[1]);
+
+                    const headers: Record<string, string> = {};
+
+                    for (const line of lines) {
+                        const colon = line.indexOf(":");
+
+                        if (colon <= 0) {
+                            continue;
+                        }
+
+                        const name = line
+                            .slice(0, colon)
+                            .trim()
+                            .toLowerCase();
+
+                        const value = line
+                            .slice(colon + 1)
+                            .trim();
+
+                        headers[name] = headers[name]
+                            ? headers[name] + ", " + value
+                            : value;
+                    }
+
+                    const body = raw.subarray(separator + 4);
+
+                    // Handle HTTP redirects.
+                    if (status >= 300 && status < 400) {
+                        const location = headers["location"];
+
+                        if (!location) {
+                            throw new Error(
+                                "HTTP redirect has no Location header."
+                            );
+                        }
+
+                        const redirectUrl = new URL(location, target).toString();
+
+                        settled = true;
+                        cleanup();
+
+                        this.requestBuffer(redirectUrl, redirects + 1)
+                            .then(resolve, reject);
+
+                        return;
+                    }
+
+                    if (status !== 200) {
+                        throw new Error(
+                            `Marketplace HTTP error ${status}: ${target.href}`
+                        );
+                    }
+
+                    let responseBody: Buffer;
+
+                    // Decode HTTP chunked transfer encoding.
+                    if (
+                        headers["transfer-encoding"]
+                            ?.toLowerCase()
+                            .includes("chunked")
+                    ) {
+                        const decoded: Buffer[] = [];
+                        let offset = 0;
+                        let decodedSize = 0;
+
+                        while (true) {
+                            const lineEnd = body.indexOf(
+                                "\r\n",
+                                offset,
+                                "ascii"
+                            );
+
+                            if (lineEnd < 0) {
+                                throw new Error(
+                                    "Incomplete HTTP chunk header."
+                                );
+                            }
+
+                            const sizeText = body
+                                .toString("ascii", offset, lineEnd)
+                                .split(";")[0]
+                                .trim();
+
+                            if (!/^[0-9a-f]+$/i.test(sizeText)) {
+                                throw new Error(
+                                    "Invalid HTTP chunk size."
+                                );
+                            }
+
+                            const chunkSize = Number.parseInt(
+                                sizeText,
+                                16
+                            );
+
+                            offset = lineEnd + 2;
+
+                            if (chunkSize === 0) {
+                                if (
+                                    body.length >= offset + 2 &&
+                                    body[offset] === 13 &&
+                                    body[offset + 1] === 10
+                                ) {
+                                    break;
+                                }
+
+                                const trailerEnd = body.indexOf(
+                                    "\r\n\r\n",
+                                    offset
+                                );
+
+                                if (trailerEnd < 0) {
+                                    throw new Error(
+                                        "Incomplete HTTP chunk trailers."
+                                    );
+                                }
+
+                                break;
+                            }
+
+                            if (
+                                !Number.isSafeInteger(chunkSize) ||
+                                chunkSize < 0 ||
+                                offset + chunkSize + 2 > body.length
+                            ) {
+                                throw new Error(
+                                    "Incomplete HTTP response chunk."
+                                );
+                            }
+
+                            decodedSize += chunkSize;
+
+                            if (decodedSize > 64 * 1024 * 1024) {
+                                throw new Error(
+                                    "Decoded marketplace response exceeds 64 MB."
+                                );
+                            }
+
+                            decoded.push(
+                                body.subarray(offset, offset + chunkSize)
+                            );
+
+                            offset += chunkSize;
+
+                            if (
+                                body[offset] !== 13 ||
+                                body[offset + 1] !== 10
+                            ) {
+                                throw new Error(
+                                    "Invalid HTTP chunk terminator."
+                                );
+                            }
+
+                            offset += 2;
+                        }
+
+                        responseBody = Buffer.concat(
+                            decoded,
+                            decodedSize
+                        );
+                    } else {
+                        const lengthHeader = headers["content-length"];
+
+                        if (lengthHeader !== undefined) {
+                            const contentLength = Number(lengthHeader);
+
+                            if (
+                                !Number.isSafeInteger(contentLength) ||
+                                contentLength < 0 ||
+                                contentLength > 64 * 1024 * 1024
+                            ) {
+                                throw new Error(
+                                    "Invalid HTTP Content-Length."
+                                );
+                            }
+
+                            if (body.length < contentLength) {
+                                throw new Error(
+                                    "Marketplace response body is incomplete."
+                                );
+                            }
+
+                            responseBody = body.subarray(
+                                0,
+                                contentLength
+                            );
+                        } else {
+                            responseBody = body;
+                        }
+                    }
+
+                    settled = true;
+                    cleanup();
+                    resolve(responseBody);
+
+                } catch (error) {
+                    fail(
+                        error instanceof Error
+                            ? error
+                            : new Error(String(error))
+                    );
+                }
+            });
+
+            socket.on("error", (error) => {
+                fail(new Error(
+                    "Marketplace TLS connection failed: " + error.message
+                ));
+            });
+
+            socket.on("close", () => {
+                if (!responseEnded && !settled) {
+                    fail(new Error(
+                        "Marketplace connection closed before response completed."
+                    ));
+                }
+            });
+
+        } catch (error) {
+            fail(
+                error instanceof Error
+                    ? error
+                    : new Error(String(error))
+            );
+        }
+    });
+}
+
 }

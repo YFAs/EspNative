@@ -1,4 +1,3 @@
-
 import * as vscode from "vscode";
 import { ProcessRunner } from "./core/ProcessRunner";
 import { EnvironmentManager } from "./environment/EnvironmentManager";
@@ -31,7 +30,11 @@ export function activate(context: vscode.ExtensionContext): void {
     );
 
     const componentMarketplace = new ComponentMarketplace();
-    const componentViewProvider = new ComponentViewProvider(componentMarketplace);
+
+    const componentViewProvider = new ComponentViewProvider(
+        componentMarketplace
+    );
+
     const componentCommands = new ComponentCommands(
         componentMarketplace,
         () => componentViewProvider.refresh(),
