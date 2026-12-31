@@ -664,6 +664,18 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                 "The component install directory changed. Automatic update is refused; reinstall manually."
             );
         }
+        for (const dependency of component.manifest.dependencies) {
+            if (dependency.kind !== "marketplace") {
+                continue;
+            }
+            const required = lock.components[dependency.name];
+            if (!required || !this.satisfiesVersion(required.version, dependency.version ?? "*")) {
+                throw new Error(
+                    component.manifest.name + " requires installed Marketplace dependency " +
+                    dependency.name + " " + (dependency.version ?? "*") + "."
+                );
+            }
+        }
         const targetDirectory = this.resolveInside(root, this.validateInstallPath(installed.installPath));
         await this.assertNoSymlinkPath(root, installed.installPath);
         await this.assertNoSymlinkPath(root, ".esp-native");
