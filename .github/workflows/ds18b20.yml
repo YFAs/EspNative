@@ -1,0 +1,35 @@
+name: DS18B20 ESP-IDF Build
+
+concurrency:
+  group: ds18b20-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    paths:
+      - "components/ESP32-S3/ds18b20/**"
+      - "components/registry.json"
+      - "tests/ds18b20_compile/**"
+      - ".github/workflows/ds18b20.yml"
+  push:
+    branches: [main]
+    paths:
+      - "components/ESP32-S3/ds18b20/**"
+      - "components/registry.json"
+      - "tests/ds18b20_compile/**"
+      - ".github/workflows/ds18b20.yml"
+
+jobs:
+  build-esp32s3:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build DS18B20 component (ESP-IDF 6.1.1)
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v6.1.1
+          target: esp32s3
+          path: tests/ds18b20_compile

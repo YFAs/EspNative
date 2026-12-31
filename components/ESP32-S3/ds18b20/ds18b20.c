@@ -32,6 +32,7 @@
 #include <string.h>
 
 #include "esp_idf_version.h"
+#include "esp_heap_caps.h"
 
 #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(6, 0, 0)
 #error "ds18b20 requires ESP-IDF v6.0 or newer: the RMT io_loop_back / io_od_mode flags were removed in v6.0"
@@ -635,7 +636,16 @@ static esp_err_t read_scratchpad_once(ds18b20_device_t *dev)
     uint8_t crc;
     esp_err_t ret;
 
-    ret = exec_with_retry(dev, true, DS18B20_CMD_READ_SCRATCHPAD, NULL, 0U, DS18B20_READ_SCRATCHPAD_BITS, rx_bits);
+    ds18b20_exec_ctx_t ctx = {
+        .dev = dev,
+        .has_cmd = true,
+        .cmd = DS18B20_CMD_READ_SCRATCHPAD,
+        .data = NULL,
+        .data_len = 0U,
+        .rd_bits = DS18B20_READ_SCRATCHPAD_BITS,
+        .rx_bits = rx_bits,
+    };
+    ret = exec_once(&ctx);
     if (ret != ESP_OK) {
         return ret;
     }
@@ -833,7 +843,7 @@ static esp_err_t op_scan(void *ctx)
         if (ret != ESP_OK) {
             break;
         }
-        if (scan->devices != NULL) {
+        if ((scan->devices != NULL) && (bus->device_count < scan->max_devices)) {
             scan->devices[bus->device_count] = dev;
         }
         bus->device_count++;
@@ -870,13 +880,19 @@ esp_err_t ds18b20_init(const ds18b20_config_t *cfg, ds18b20_bus_handle_t *ret_bu
     gpio_config_t io_cfg;
     esp_err_t ret;
 
-    if ((cfg == NULL) || (ret_bus == NULL) || !GPIO_IS_VALID_OUTPUT_GPIO(cfg->gpio_num) ||
+    if (ret_bus == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *ret_bus = NULL;
+    if ((cfg == NULL) || !GPIO_IS_VALID_OUTPUT_GPIO(cfg->gpio_num) ||
         (cfg->max_devices == 0U) || (cfg->max_devices > DS18B20_MAX_DEVICES_LIMIT)) {
         return ESP_ERR_INVALID_ARG;
     }
 
     /* Single allocation: bus context + device table (zero-allocation at runtime). */
-    bus = calloc(1U, sizeof(*bus) + cfg->max_devices * sizeof(ds18b20_device_t));
+    /* ISR callback state, RX symbols and encoder read slots must stay in internal SRAM. */
+    bus = heap_caps_calloc(1U, sizeof(*bus) + cfg->max_devices * sizeof(ds18b20_device_t),
+                           MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (bus == NULL) {
         return ESP_ERR_NO_MEM;
     }
@@ -916,7 +932,7 @@ esp_err_t ds18b20_init(const ds18b20_config_t *cfg, ds18b20_bus_handle_t *ret_bu
     if (ret != ESP_OK) {
         goto fail;
     }
-    txn_encoder = calloc(1U, sizeof(*txn_encoder));
+    txn_encoder = heap_caps_calloc(1U, sizeof(*txn_encoder), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (txn_encoder == NULL) {
         ret = ESP_ERR_NO_MEM;
         goto fail;
@@ -1081,6 +1097,7 @@ esp_err_t ds18b20_init_single(ds18b20_bus_handle_t bus, ds18b20_device_handle_t 
     if ((bus == NULL) || (ret_device == NULL)) {
         return ESP_ERR_INVALID_ARG;
     }
+    *ret_device = NULL;
     ret = bus_lock(bus);
     if (ret != ESP_OK) {
         return ret;
@@ -1116,6 +1133,9 @@ esp_err_t ds18b20_get_rom(ds18b20_device_handle_t device, uint8_t rom[DS18B20_RO
     if ((device == NULL) || (rom == NULL)) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (device->skip_rom) {
+        return ESP_ERR_INVALID_STATE;
+    }
     memcpy(rom, device->rom, DS18B20_ROM_SIZE);
     return ESP_OK;
 }
@@ -1126,6 +1146,9 @@ esp_err_t ds18b20_rom_to_string(ds18b20_device_handle_t device, char *str)
 
     if ((device == NULL) || (str == NULL)) {
         return ESP_ERR_INVALID_ARG;
+    }
+    if (device->skip_rom) {
+        return ESP_ERR_INVALID_STATE;
     }
     for (size_t i = 0U; i < DS18B20_ROM_SIZE; i++) {
         int written = snprintf(&str[pos], DS18B20_ROM_STRING_SIZE - pos, (i < (DS18B20_ROM_SIZE - 1U)) ? "%02x." : "%02x",
@@ -1161,6 +1184,9 @@ esp_err_t ds18b20_trigger_conversion(ds18b20_device_handle_t device)
     if (device == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (device->parasite_power) {
+        return ESP_ERR_NOT_SUPPORTED; /* no strong pull-up control is available */
+    }
     ret = bus_lock(device->bus);
     if (ret != ESP_OK) {
         return ret;
@@ -1191,6 +1217,12 @@ esp_err_t ds18b20_trigger_conversion_all(ds18b20_bus_handle_t bus)
         bus_unlock(bus);
         return ESP_ERR_NOT_FOUND;
     }
+    for (size_t i = 0U; i < bus->device_count; i++) {
+        if (bus->devices[i].parasite_power) {
+            bus_unlock(bus);
+            return ESP_ERR_NOT_SUPPORTED; /* SKIP ROM would require strong pull-up for this sensor */
+        }
+    }
     /* SKIP ROM + Convert T is executed by every sensor on the bus */
     memset(&fake, 0, sizeof(fake));
     fake.bus = bus;
@@ -1217,6 +1249,7 @@ esp_err_t ds18b20_is_conversion_done(ds18b20_device_handle_t device, bool *done)
     if ((device == NULL) || (done == NULL)) {
         return ESP_ERR_INVALID_ARG;
     }
+    *done = false;
     ret = bus_lock(device->bus);
     if (ret != ESP_OK) {
         return ret;
@@ -1405,6 +1438,9 @@ static esp_err_t write_scratchpad(ds18b20_device_t *dev, uint8_t th, uint8_t tl,
     TickType_t delay_ticks;
     esp_err_t ret;
 
+    if (dev->parasite_power) {
+        return ESP_ERR_NOT_SUPPORTED; /* Copy Scratchpad requires strong pull-up for parasite power */
+    }
     ret = bus_lock(dev->bus);
     if (ret != ESP_OK) {
         return ret;
@@ -1445,6 +1481,9 @@ esp_err_t ds18b20_set_resolution(ds18b20_device_handle_t device, ds18b20_resolut
     if (device == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (device->parasite_power) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     switch (resolution) {
     case DS18B20_RESOLUTION_9_BIT:
     case DS18B20_RESOLUTION_10_BIT:
@@ -1474,8 +1513,11 @@ esp_err_t ds18b20_set_alarm_limits(ds18b20_device_handle_t device, int8_t th, in
 {
     esp_err_t ret;
 
-    if (device == NULL) {
+    if ((device == NULL) || (th < -55) || (th > 125) || (tl < -55) || (tl > 125)) {
         return ESP_ERR_INVALID_ARG;
+    }
+    if (device->parasite_power) {
+        return ESP_ERR_NOT_SUPPORTED;
     }
     ret = bus_lock(device->bus);
     if (ret != ESP_OK) {

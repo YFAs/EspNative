@@ -16,9 +16,13 @@
  * - Single-pin open-drain bus: the TX and RX RMT channels are bound to the same
  *   GPIO. The pin is configured as GPIO_MODE_INPUT_OUTPUT_OD with the internal
  *   pull-up disabled; an external 4.7 kOhm (or 2.2 kOhm) pull-up to 3.3 V is
- *   mandatory.
- * - Dynamic memory is allocated only inside ds18b20_init(). The runtime path
- *   performs zero heap allocations.
+ *   mandatory. Externally powered (3-wire) sensors are supported. Parasite-
+ *   powered sensors can be detected, but conversions and EEPROM writes are
+ *   rejected because this driver does not control a strong pull-up.
+ * - Dynamic memory is allocated only inside ds18b20_init(). Bus state, RX
+ *   symbols and encoder state are forced into internal SRAM for ISR safety,
+ *   even when the application uses external PSRAM. The runtime path performs
+ *   zero heap allocations.
  * - Access from multiple tasks is serialised with a mutex.
  *
  * ESP-IDF version note
@@ -40,6 +44,7 @@
  * | ESP_ERR_TIMEOUT           | RMT receive timeout or conversion did not finish      |
  * | ESP_ERR_INVALID_CRC       | Scratchpad or ROM CRC-8 mismatch                      |
  * | ESP_ERR_INVALID_RESPONSE  | Malformed RMT symbols, invalid scratchpad, bus error  |
+ * | ESP_ERR_NOT_SUPPORTED     | Parasite-power operation needs strong pull-up control |
  *
  * @copyright Apache-2.0
  */
@@ -249,6 +254,7 @@ esp_err_t ds18b20_rom_to_string(ds18b20_device_handle_t device, char *str);
  *     - ESP_ERR_NOT_FOUND: no presence pulse
  *     - ESP_ERR_INVALID_STATE: bus stuck low
  *     - ESP_ERR_TIMEOUT: RMT timeout that persisted after all retries
+ *     - ESP_ERR_NOT_SUPPORTED: sensor uses parasite power (strong pull-up is not implemented)
  */
 esp_err_t ds18b20_trigger_conversion(ds18b20_device_handle_t device);
 
@@ -260,7 +266,7 @@ esp_err_t ds18b20_trigger_conversion(ds18b20_device_handle_t device);
  *
  * @param[in] bus  Bus handle with at least one registered device.
  * @return Same codes as ds18b20_trigger_conversion(); ESP_ERR_NOT_FOUND if the
- *         bus has no devices.
+ *         bus has no devices; ESP_ERR_NOT_SUPPORTED if any sensor uses parasite power.
  */
 esp_err_t ds18b20_trigger_conversion_all(ds18b20_bus_handle_t bus);
 
@@ -268,8 +274,8 @@ esp_err_t ds18b20_trigger_conversion_all(ds18b20_bus_handle_t bus);
  * @brief Non-blocking check whether the conversion of a device has finished.
  *
  * Externally powered sensors are polled with a Read Time Slot (0 = busy,
- * 1 = done). Parasite-powered sensors cannot be polled (the bus must stay high
- * during the conversion), so the nominal conversion time is used instead.
+ * 1 = done). This driver detects parasite-powered sensors but refuses to start
+ * their conversions because a strong pull-up circuit is not implemented.
  *
  * @param[in]  device  Device handle.
  * @param[out] done  Set to true when no conversion is pending or the conversion has finished.
@@ -296,7 +302,8 @@ esp_err_t ds18b20_wait_for_conversion(ds18b20_device_handle_t device);
  *
  * If no conversion is pending, a new conversion is started first (otherwise the
  * power-on value of +85 degC would be returned). The function then waits for
- * completion, reads and CRC-checks the scratchpad and converts it.
+ * completion, reads and CRC-checks the scratchpad and converts it. Returns
+ * ESP_ERR_NOT_SUPPORTED for parasite-powered sensors.
  *
  * @param[in]  device  Device handle.
  * @param[out] temperature_c  Receives the temperature [degC].
@@ -305,6 +312,7 @@ esp_err_t ds18b20_wait_for_conversion(ds18b20_device_handle_t device);
  *     - ESP_ERR_INVALID_CRC: scratchpad CRC mismatch after all retries
  *     - ESP_ERR_INVALID_RESPONSE: scratchpad content invalid
  *     - ESP_ERR_NOT_FOUND / ESP_ERR_INVALID_STATE / ESP_ERR_TIMEOUT: see ds18b20_trigger_conversion()
+ *     - ESP_ERR_NOT_SUPPORTED: sensor uses parasite power
  */
 esp_err_t ds18b20_read_temperature(ds18b20_device_handle_t device, float *temperature_c);
 
@@ -339,8 +347,8 @@ esp_err_t ds18b20_get_resolution(ds18b20_device_handle_t device, ds18b20_resolut
  *        (Write Scratchpad 0x4E + Copy Scratchpad 0x48) and verify the result.
  *
  * The alarm thresholds TH/TL are preserved. The function blocks for about
- * DS18B20_COPY_SCRATCHPAD_MS while the EEPROM is written (the bus is kept
- * released, which is also safe in parasite-power mode).
+ * DS18B20_COPY_SCRATCHPAD_MS while the EEPROM is written. This operation is
+ * supported only for externally powered sensors.
  *
  * @param[in] device  Device handle.
  * @param[in] resolution  New resolution.
@@ -348,6 +356,7 @@ esp_err_t ds18b20_get_resolution(ds18b20_device_handle_t device, ds18b20_resolut
  *     - ESP_OK: resolution stored and verified
  *     - ESP_ERR_INVALID_ARG: invalid resolution
  *     - ESP_ERR_INVALID_RESPONSE: sensor did not store the new value
+ *     - ESP_ERR_NOT_SUPPORTED: sensor uses parasite power (strong pull-up is not implemented)
  *     - other codes from ds18b20_read_scratchpad()
  */
 esp_err_t ds18b20_set_resolution(ds18b20_device_handle_t device, ds18b20_resolution_t resolution);
@@ -359,7 +368,7 @@ esp_err_t ds18b20_set_resolution(ds18b20_device_handle_t device, ds18b20_resolut
  * @param[in] device  Device handle.
  * @param[in] th  Upper threshold (alarm when temperature > TH).
  * @param[in] tl  Lower threshold (alarm when temperature < TL).
- * @return ESP_OK, ESP_ERR_INVALID_ARG, ESP_ERR_INVALID_RESPONSE or other codes from ds18b20_read_scratchpad().
+ * @return ESP_OK, ESP_ERR_INVALID_ARG, ESP_ERR_INVALID_RESPONSE, ESP_ERR_NOT_SUPPORTED or other codes from ds18b20_read_scratchpad().
  */
 esp_err_t ds18b20_set_alarm_limits(ds18b20_device_handle_t device, int8_t th, int8_t tl);
 

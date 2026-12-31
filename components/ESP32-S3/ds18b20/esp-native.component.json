@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "id": "yfas.ds18b20",
+  "name": "DS18B20",
+  "version": "0.2.0",
+  "description": "RMT-based 1-Wire DS18B20 temperature sensor driver for ESP32-S3 and ESP-IDF 6.1.1+.",
+  "category": "sensors",
+  "maintainer": "YFAs",
+  "license": "Apache-2.0",
+  "targets": [
+    "esp32s3"
+  ],
+  "espIdf": {
+    "minVersion": "6.1.1"
+  },
+  "installDirectory": "ds18b20",
+  "component": {
+    "cmake": "CMakeLists.txt",
+    "includeDirectories": [
+      "include"
+    ],
+    "publicHeaders": [
+      "include/ds18b20.h"
+    ],
+    "sources": [
+      "ds18b20.c"
+    ]
+  },
+  "dependencies": [
+    {
+      "name": "esp_driver_gpio",
+      "visibility": "public"
+    },
+    {
+      "name": "esp_common",
+      "visibility": "public"
+    },
+    {
+      "name": "esp_driver_rmt",
+      "visibility": "private"
+    },
+    {
+      "name": "esp_timer",
+      "visibility": "private"
+    },
+    {
+      "name": "freertos",
+      "visibility": "private"
+    },
+    {
+      "name": "log",
+      "visibility": "private"
+    },
+    {
+      "name": "soc",
+      "visibility": "private"
+    },
+    {
+      "name": "heap",
+      "visibility": "private"
+    }
+  ],
+  "files": [
+    {
+      "path": "CMakeLists.txt",
+      "gitBlobSha1": "0e93101b7aa83c3be1b19c7eb76cf69f83a8b14f"
+    },
+    {
+      "path": "include/ds18b20.h",
+      "gitBlobSha1": "6de85f1880c3d2dc74efbe0a00d1a04b70507cb4"
+    },
+    {
+      "path": "ds18b20.c",
+      "gitBlobSha1": "0dc9bb841a53af0701c1f0542477ead9731211e7"
+    }
+  ]
+}
