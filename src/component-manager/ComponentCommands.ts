@@ -1,8 +1,7 @@
 import * as vscode from "vscode";
 import {
     ComponentMarketplace,
-    type CatalogComponent,
-    type InstalledComponent
+    type CatalogComponent
 } from "./ComponentMarketplace";
 import { ComponentProjectIntegration, type ComponentVisibility } from "./ComponentProjectIntegration";
 
