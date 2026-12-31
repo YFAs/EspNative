@@ -873,7 +873,7 @@ esp_err_t ds18b20_init(const ds18b20_config_t *cfg, ds18b20_bus_handle_t *ret_bu
     ds18b20_bus_t *bus = NULL;
     ds18b20_rmt_encoder_t *txn_encoder = NULL;
     rmt_bytes_encoder_config_t bytes_cfg;
-    rmt_copy_encoder_config_t copy_cfg = {0};
+    rmt_copy_encoder_config_t copy_cfg = {};
     rmt_tx_channel_config_t tx_cfg;
     rmt_rx_channel_config_t rx_cfg;
     rmt_rx_event_callbacks_t rx_cbs;
