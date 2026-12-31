@@ -54,12 +54,16 @@
     {
       "name": "soc",
       "visibility": "private"
+    },
+    {
+      "name": "heap",
+      "visibility": "private"
     }
   ],
   "files": [
     {
       "path": "CMakeLists.txt",
-      "gitBlobSha1": "4963a24ac4c04cda9e1f480e293a8720a60e764a"
+      "gitBlobSha1": "0e93101b7aa83c3be1b19c7eb76cf69f83a8b14f"
     },
     {
       "path": "include/ds18b20.h",
