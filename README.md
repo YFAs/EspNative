@@ -23,6 +23,7 @@ It is designed around the official ESP-IDF toolchain rather than the Arduino fra
 - Direct Ninja build execution when the configured build directory contains a compatible Ninja/CMake build; fallback through `idf.py` when direct Ninja execution cannot be used.
 - Build artifacts remain on the configured filesystem, normally the project SSD/NTFS volume. Windows manages its own file cache.
 - Process execution uses argument arrays with `shell: false`, cancellation support, bounded captured output, and explicit validation of targets, serial-port names, URLs, and workspace-relative paths.
+- Component Marketplace with category/search browsing, dependency planning, SHA-verified installation, application CMake integration, update checks, version history, rollback, and guarded uninstall.
 
 ## What ESP Native is — and is not
 
@@ -53,6 +54,7 @@ The complete walkthrough is in [Getting Started](docs/getting-started/quick-star
 |---|---|
 | [Getting started](docs/getting-started/requirements.md) | Requirements, installation, first project, quick start |
 | [User guide](docs/user-guide/activity-bar.md) | Activity Bar, environment setup, targets, ports, build, flash, monitor, clean, doctor |
+| [Component Marketplace](docs/user-guide/component-marketplace.md) | Browse, install, dependency resolution, CMake integration, updates, rollback, and safe uninstall |
 | [Configuration](docs/configuration/settings.md) | Extension settings, build policies, build-directory layout |
 | [Architecture](docs/architecture/overview.md) | Extension lifecycle, commands, environment, process, build and serial modules |
 | [Security](docs/security/security-model.md) | Input validation, path boundaries, child-process behavior and limitations |
@@ -76,6 +78,12 @@ The complete walkthrough is in [Getting Started](docs/getting-started/quick-star
 | `ESP Native: Configure Build` | Select Automatic, Manual, or Turbo build parallelism |
 | `ESP Native: Open Settings` | Open ESP Native extension settings |
 | `ESP Native: Refresh View` | Refresh the ESP Native sidebar |
+| `ESP Native: Browse Component Marketplace` | Browse published components by category and search text |
+| `ESP Native: Add Component to Application` | Preview and add an installed component to main/CMakeLists.txt |
+| `ESP Native: Check Component Updates` | Compare installed component versions with the current catalog |
+| `ESP Native: Update All Components` | Update every component with an available compatible version |
+| `ESP Native: Rollback Component` | Restore a previously installed component version |
+| `ESP Native: Uninstall Component` | Remove a component only after file-integrity checks |
 
 ## Supported baseline
 
