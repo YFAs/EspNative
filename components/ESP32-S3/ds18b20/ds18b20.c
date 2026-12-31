@@ -32,6 +32,7 @@
 #include <string.h>
 
 #include "esp_idf_version.h"
+#include "esp_heap_caps.h"
 
 #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(6, 0, 0)
 #error "ds18b20 requires ESP-IDF v6.0 or newer: the RMT io_loop_back / io_od_mode flags were removed in v6.0"
@@ -889,7 +890,9 @@ esp_err_t ds18b20_init(const ds18b20_config_t *cfg, ds18b20_bus_handle_t *ret_bu
     }
 
     /* Single allocation: bus context + device table (zero-allocation at runtime). */
-    bus = calloc(1U, sizeof(*bus) + cfg->max_devices * sizeof(ds18b20_device_t));
+    /* ISR callback state, RX symbols and encoder read slots must stay in internal SRAM. */
+    bus = heap_caps_calloc(1U, sizeof(*bus) + cfg->max_devices * sizeof(ds18b20_device_t),
+                           MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (bus == NULL) {
         return ESP_ERR_NO_MEM;
     }
@@ -929,7 +932,7 @@ esp_err_t ds18b20_init(const ds18b20_config_t *cfg, ds18b20_bus_handle_t *ret_bu
     if (ret != ESP_OK) {
         goto fail;
     }
-    txn_encoder = calloc(1U, sizeof(*txn_encoder));
+    txn_encoder = heap_caps_calloc(1U, sizeof(*txn_encoder), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (txn_encoder == NULL) {
         ret = ESP_ERR_NO_MEM;
         goto fail;
