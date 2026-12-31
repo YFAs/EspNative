@@ -19,8 +19,10 @@
  *   mandatory. Externally powered (3-wire) sensors are supported. Parasite-
  *   powered sensors can be detected, but conversions and EEPROM writes are
  *   rejected because this driver does not control a strong pull-up.
- * - Dynamic memory is allocated only inside ds18b20_init(). The runtime path
- *   performs zero heap allocations.
+ * - Dynamic memory is allocated only inside ds18b20_init(). Bus state, RX
+ *   symbols and encoder state are forced into internal SRAM for ISR safety,
+ *   even when the application uses external PSRAM. The runtime path performs
+ *   zero heap allocations.
  * - Access from multiple tasks is serialised with a mutex.
  *
  * ESP-IDF version note
