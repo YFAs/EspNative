@@ -1478,6 +1478,9 @@ esp_err_t ds18b20_set_resolution(ds18b20_device_handle_t device, ds18b20_resolut
     if (device == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (device->parasite_power) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     switch (resolution) {
     case DS18B20_RESOLUTION_9_BIT:
     case DS18B20_RESOLUTION_10_BIT:
@@ -1509,6 +1512,9 @@ esp_err_t ds18b20_set_alarm_limits(ds18b20_device_handle_t device, int8_t th, in
 
     if ((device == NULL) || (th < -55) || (th > 125) || (tl < -55) || (tl > 125)) {
         return ESP_ERR_INVALID_ARG;
+    }
+    if (device->parasite_power) {
+        return ESP_ERR_NOT_SUPPORTED;
     }
     ret = bus_lock(device->bus);
     if (ret != ESP_OK) {
