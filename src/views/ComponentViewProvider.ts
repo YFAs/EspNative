@@ -1,5 +1,8 @@
 import * as vscode from "vscode";
-import { ComponentMarketplace } from "../component-manager/ComponentMarketplace";
+import {
+    ComponentMarketplace,
+    type InstalledComponent
+} from "../component-manager/ComponentMarketplace";
 
 interface ComponentNode {
     label: string;
@@ -28,10 +31,12 @@ export class ComponentViewProvider
     }
 
     public getTreeItem(element: ComponentNode): vscode.TreeItem {
-        const state = element.kind === "section"
+        const collapsible = element.kind === "section"
             ? vscode.TreeItemCollapsibleState.Expanded
-            : vscode.TreeItemCollapsibleState.None;
-        const item = new vscode.TreeItem(element.label, state);
+            : element.kind === "component" && (element.children?.length ?? 0) > 0
+                ? vscode.TreeItemCollapsibleState.Collapsed
+                : vscode.TreeItemCollapsibleState.None;
+        const item = new vscode.TreeItem(element.label, collapsible);
         item.description = element.description;
         item.contextValue = element.kind;
 
@@ -54,56 +59,114 @@ export class ComponentViewProvider
         }
 
         const workspace = vscode.workspace.workspaceFolders?.[0];
-        let installed: Awaited<ReturnType<ComponentMarketplace["getInstalled"]>> = [];
+        let installed: InstalledComponent[] = [];
+        let loadError: string | undefined;
 
         if (workspace) {
             try {
                 installed = await this.marketplace.getInstalled(workspace.uri.fsPath);
-            } catch {
-                installed = [];
+            } catch (error) {
+                loadError = error instanceof Error ? error.message : String(error);
             }
         }
+
+        const marketplaceActions: ComponentNode[] = [
+            {
+                label: "Browse Components",
+                kind: "action",
+                icon: "search",
+                command: "espNative.browseComponents"
+            },
+            {
+                label: "Check for Updates",
+                kind: "action",
+                icon: "refresh-cw",
+                command: "espNative.checkComponentUpdates"
+            },
+            {
+                label: "Update All Components",
+                kind: "action",
+                icon: "arrow-up-circle",
+                command: "espNative.updateAllComponents"
+            }
+        ];
+
+        const installedNodes: ComponentNode[] = loadError
+            ? [{
+                label: "Could not read component lock file",
+                kind: "action",
+                description: loadError,
+                icon: "warning"
+            }]
+            : installed.length > 0
+                ? installed.map(component => this.createInstalledNode(component))
+                : [{
+                    label: workspace ? "No components installed" : "Open an ESP-IDF project",
+                    kind: "action",
+                    icon: "info"
+                }];
 
         return [
             {
                 label: "MARKETPLACE",
                 kind: "section",
                 icon: "cloud",
-                children: [
-                    {
-                        label: "Browse Components",
-                        kind: "action",
-                        icon: "search",
-                        command: "espNative.browseComponents"
-                    },
-                    {
-                        label: "Install Component",
-                        kind: "action",
-                        icon: "cloud-download",
-                        command: "espNative.installComponent"
-                    }
-                ]
+                children: marketplaceActions
             },
             {
                 label: "INSTALLED (" + installed.length + ")",
                 kind: "section",
                 icon: "package",
-                children: installed.length > 0
-                    ? installed.map(component => ({
-                        label: component.name,
-                        kind: "component" as const,
-                        description: component.version,
-                        icon: "package-check",
-                        command: "espNative.uninstallComponent",
-                        arguments: [component.id]
-                    }))
-                    : [{
-                        label: "No components installed",
-                        kind: "action" as const,
-                        icon: "info"
-                    }]
+                children: installedNodes
             }
         ];
+    }
+
+    private createInstalledNode(component: InstalledComponent): ComponentNode {
+        const savedVersions = component.history?.length ?? 0;
+        const children: ComponentNode[] = [
+            {
+                label: "Add to Application",
+                kind: "action",
+                icon: "file-code",
+                command: "espNative.addComponentToApplication",
+                arguments: [component.id]
+            },
+            {
+                label: "Check / Update",
+                kind: "action",
+                icon: "arrow-up-circle",
+                command: "espNative.updateComponent",
+                arguments: [component.id]
+            }
+        ];
+
+        if (savedVersions > 0) {
+            const previous = component.history![savedVersions - 1];
+            children.push({
+                label: "Rollback to " + previous.version,
+                kind: "action",
+                icon: "history",
+                command: "espNative.rollbackComponent",
+                arguments: [component.id]
+            });
+        }
+
+        children.push({
+            label: "Uninstall",
+            kind: "action",
+            icon: "trash-2",
+            command: "espNative.uninstallComponent",
+            arguments: [component.id]
+        });
+
+        return {
+            label: component.name,
+            kind: "component",
+            description: component.version + (savedVersions > 0 ? " · " + savedVersions + " saved" : ""),
+            icon: "package-check",
+            children
+        };
     }
 
     public dispose(): void {
