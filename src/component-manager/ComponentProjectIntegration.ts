@@ -139,7 +139,7 @@ export class ComponentProjectIntegration {
                 ? sections[index + 1].index!
                 : body.length;
             const value = body.slice(start, end).replace(/#.*$/gm, "");
-            const tokens = value.match(/[A-Za-z0-9_.+-]+/g) ?? [];
+            const tokens: string[] = value.match(/[A-Za-z0-9_.+-]+/g) ?? [];
             if (tokens.includes(componentName)) {
                 return source;
             }
