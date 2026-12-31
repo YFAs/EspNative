@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Added category-filtered and searchable Component Marketplace browsing.
+- Added dependency planning for Marketplace package dependencies, including version constraints, target checks, cycle detection, and reverse-order rollback on failed installation.
+- Added per-file SHA-256 tracking and guarded update/uninstall operations.
+- Added migration of legacy component lock entries after source-commit manifest and Git blob verification.
+- Added previewed REQUIRES / PRIV_REQUIRES integration for main/CMakeLists.txt.
+- Added component update checks, sequential update-all, five-version history, and rollback to pinned historical commits.
+- Expanded the Components TreeView with install, update, rollback, application integration, and uninstall actions.
+
 This file records notable documentation and implementation milestones known for the ESP Native 0.1.0 baseline. It is not a substitute for Git tags or a release artifact.
 
 ## 2026-12-27 — Documentation package 1.0

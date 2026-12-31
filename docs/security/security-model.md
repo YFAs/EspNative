@@ -35,6 +35,16 @@ The URL validator requires HTTPS and accepts only approved Espressif-related end
 
 When adding a new network operation, explicitly define the expected host and path, validate the parsed URL, and avoid accepting arbitrary user-supplied endpoints by default.
 
+## Component Marketplace integrity
+
+Marketplace component packages are fetched from the pinned Git commit recorded for a catalog transaction. Every downloaded file is checked against its manifest's Git blob SHA-1 before it is staged for installation. This detects content that differs from the pinned repository object; it is not a publisher signature and does not independently authenticate the repository owner.
+
+The project lock file records a SHA-256 fingerprint for every installed package file. Update and uninstall operations compare the exact file list and each local fingerprint before replacing or removing anything. User-added files, missing files, symbolic links, and locally modified files cause the operation to stop. Legacy installations are migrated only after the original source-commit manifest and Git blob hashes successfully verify the local files.
+
+Package installation and update use a staging directory and preserve the previous installed package until the lock-file update succeeds. Version rollback re-fetches the historical manifest and package from its original pinned commit and verifies file integrity again.
+
+The installer does not execute package CMake files or scripts. Adding a package to the application previews a controlled edit to main/CMakeLists.txt and requires explicit confirmation. The user must still review third-party source code and CMake logic before building; a successful hash check proves correspondence to the pinned repository content, not that the package is safe or defect-free.
+
 ## Child-process execution
 
 `ProcessRunner` invokes an executable with a separate argument array and `shell: false`. This reduces shell-injection exposure. Callers still need to validate arguments, select trusted executable paths, use an appropriate working directory, and avoid forwarding secrets to command-line arguments or logs.

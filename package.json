@@ -107,6 +107,26 @@
       {
         "command": "espNative.refreshComponents",
         "title": "ESP Native: Refresh Components"
+      },
+      {
+        "command": "espNative.addComponentToApplication",
+        "title": "ESP Native: Add Component to Application"
+      },
+      {
+        "command": "espNative.updateComponent",
+        "title": "ESP Native: Update Component"
+      },
+      {
+        "command": "espNative.updateAllComponents",
+        "title": "ESP Native: Update All Components"
+      },
+      {
+        "command": "espNative.rollbackComponent",
+        "title": "ESP Native: Rollback Component"
+      },
+      {
+        "command": "espNative.checkComponentUpdates",
+        "title": "ESP Native: Check Component Updates"
       }
     ],
     "menus": {
@@ -118,6 +138,11 @@
         },
         {
           "command": "espNative.refreshComponents",
+          "when": "view == espNative.components",
+          "group": "navigation"
+        },
+        {
+          "command": "espNative.checkComponentUpdates",
           "when": "view == espNative.components",
           "group": "navigation"
         }

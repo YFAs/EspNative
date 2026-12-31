@@ -3,6 +3,24 @@ import { createHash, randomUUID } from "node:crypto";
 import { connect as tlsConnect } from "node:tls";
 import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 
+export interface ComponentDependency {
+    name: string;
+    visibility: "public" | "private";
+    kind: "idf" | "marketplace";
+    version?: string;
+}
+
+export interface InstalledVersionSnapshot {
+    id: string;
+    name: string;
+    version: string;
+    sourceCommit: string;
+    manifestSha256: string;
+    installPath: string;
+    files: string[];
+    fileHashes: Record<string, string>;
+}
+
 export interface ComponentManifest {
     schemaVersion: number;
     id: string;
@@ -21,7 +39,7 @@ export interface ComponentManifest {
         publicHeaders: string[];
         sources: string[];
     };
-    dependencies: Array<{ name: string; visibility: "public" | "private" }>;
+    dependencies: ComponentDependency[];
     files: Array<{ path: string; gitBlobSha1: string }>;
 }
 
@@ -40,6 +58,9 @@ export interface InstalledComponent {
     manifestSha256: string;
     installPath: string;
     files: string[];
+    fileHashes?: Record<string, string>;
+    dependencies?: ComponentDependency[];
+    history?: InstalledVersionSnapshot[];
 }
 
 interface LockFile {
@@ -127,6 +148,192 @@ public async getCatalog(): Promise<CatalogComponent[]> {
         return Object.values(lock.components).sort((a, b) => a.name.localeCompare(b.name));
     }
 
+    public getInstallPlan(
+        requested: CatalogComponent,
+        catalog: CatalogComponent[],
+        installed: InstalledComponent[],
+        target: string
+    ): CatalogComponent[] {
+        const byId = new Map<string, CatalogComponent>(
+            catalog.map(item => [item.manifest.id, item] as const)
+        );
+        const installedById = new Map<string, InstalledComponent>(
+            installed.map(item => [item.id, item] as const)
+        );
+        const visiting = new Set<string>();
+        const visited = new Set<string>();
+        const ordered: CatalogComponent[] = [];
+
+        const visit = (component: CatalogComponent): void => {
+            const id = component.manifest.id;
+            if (visiting.has(id)) {
+                throw new Error("Marketplace dependency cycle detected at " + id + ".");
+            }
+            if (visited.has(id)) {
+                return;
+            }
+            if (!component.manifest.targets.includes(target)) {
+                throw new Error(component.manifest.name + " does not support target " + target + ".");
+            }
+
+            visiting.add(id);
+            for (const dependency of component.manifest.dependencies) {
+                if (dependency.kind !== "marketplace") {
+                    continue;
+                }
+
+                const installedDependency = installedById.get(dependency.name);
+                const catalogDependency = byId.get(dependency.name);
+
+                if (installedDependency) {
+                    if (!this.satisfiesVersion(installedDependency.version, dependency.version ?? "*")) {
+                        throw new Error(
+                            component.manifest.name + " requires " + dependency.name +
+                            " " + (dependency.version ?? "*") + ", but " +
+                            installedDependency.version + " is installed."
+                        );
+                    }
+                    continue;
+                }
+
+                if (!catalogDependency) {
+                    throw new Error(
+                        "Missing Marketplace dependency " + dependency.name +
+                        " required by " + component.manifest.name + "."
+                    );
+                }
+
+                if (!this.satisfiesVersion(
+                    catalogDependency.manifest.version,
+                    dependency.version ?? "*"
+                )) {
+                    throw new Error(
+                        component.manifest.name + " requires " + dependency.name +
+                        " " + (dependency.version ?? "*") + ", but the catalog has " +
+                        catalogDependency.manifest.version + "."
+                    );
+                }
+
+                visit(catalogDependency);
+            }
+
+            visiting.delete(id);
+            visited.add(id);
+            ordered.push(component);
+        };
+
+        if (installedById.has(requested.manifest.id)) {
+            throw new Error(requested.manifest.name + " is already installed.");
+        }
+
+        visit(requested);
+
+        const destinations = new Map<string, string>();
+        for (const item of installed) {
+            destinations.set(path.basename(item.installPath).toLowerCase(), item.id);
+        }
+        for (const item of ordered) {
+            const directory = item.manifest.installDirectory.toLowerCase();
+            const owner = destinations.get(directory);
+            if (owner && owner !== item.manifest.id) {
+                throw new Error(
+                    "Install directory conflict: " + directory +
+                    " is already owned by " + owner + "."
+                );
+            }
+            destinations.set(directory, item.manifest.id);
+        }
+
+        return ordered.filter(item => !installedById.has(item.manifest.id));
+    }
+
+    public async installWithDependencies(
+        workspaceRoot: string,
+        requested: CatalogComponent,
+        catalog: CatalogComponent[],
+        target: string
+    ): Promise<string[]> {
+        const initial = await this.getInstalled(workspaceRoot);
+        const plan = this.getInstallPlan(requested, catalog, initial, target);
+        const installedIds: string[] = [];
+
+        try {
+            for (const item of plan) {
+                await this.install(workspaceRoot, item);
+                installedIds.push(item.manifest.id);
+            }
+            return installedIds;
+        } catch (error) {
+            const rollbackErrors: string[] = [];
+            for (const id of installedIds.reverse()) {
+                try {
+                    await this.uninstall(workspaceRoot, id);
+                } catch (rollbackError) {
+                    rollbackErrors.push(
+                        id + ": " +
+                        (rollbackError instanceof Error ? rollbackError.message : String(rollbackError))
+                    );
+                }
+            }
+            if (rollbackErrors.length > 0) {
+                throw new Error(
+                    (error instanceof Error ? error.message : String(error)) +
+                    " Rollback was incomplete: " + rollbackErrors.join("; ")
+                );
+            }
+            throw error;
+        }
+    }
+
+    public getAvailableUpdates(
+        installed: InstalledComponent[],
+        catalog: CatalogComponent[]
+    ): Array<{ installed: InstalledComponent; latest: CatalogComponent }> {
+        const byId = new Map<string, CatalogComponent>(
+            catalog.map(item => [item.manifest.id, item] as const)
+        );
+        return installed.flatMap(item => {
+            const latest = byId.get(item.id);
+            if (!latest || this.compareVersions(latest.manifest.version, item.version) <= 0) {
+                return [];
+            }
+            return [{ installed: item, latest }];
+        });
+    }
+
+    public async updateComponent(
+        workspaceRoot: string,
+        component: CatalogComponent
+    ): Promise<void> {
+        await this.replaceInstalledComponent(workspaceRoot, component);
+    }
+
+    public async rollbackComponent(workspaceRoot: string, componentId: string): Promise<void> {
+        const root = path.resolve(workspaceRoot);
+        const lock = await this.readLock(root);
+        const installed = lock.components[componentId];
+        const history = installed?.history ?? [];
+        const previous = history[history.length - 1];
+
+        if (!installed || !previous) {
+            throw new Error("No previous version is available for " + componentId + ".");
+        }
+
+        const historical = await this.getComponentAtCommit(componentId, previous.sourceCommit);
+        if (
+            historical.manifest.version !== previous.version ||
+            historical.manifestSha256 !== previous.manifestSha256
+        ) {
+            throw new Error("Historical package metadata does not match the saved version history.");
+        }
+
+        await this.replaceInstalledComponent(
+            root,
+            historical,
+            history.slice(0, -1)
+        );
+    }
+
     public async install(workspaceRoot: string, component: CatalogComponent): Promise<void> {
         const root = path.resolve(workspaceRoot);
         const lock = await this.readLock(root);
@@ -159,6 +366,7 @@ public async getCatalog(): Promise<CatalogComponent[]> {
             ".esp-native/component-staging/" + randomUUID()
         );
         let targetCreated = false;
+        const fileHashes: Record<string, string> = {};
 
         try {
             await mkdir(stagingDirectory, { recursive: true });
@@ -174,6 +382,7 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                     throw new Error("Integrity verification failed for " + manifest.id + "/" + relative);
                 }
 
+                fileHashes[relative] = createHash("sha256").update(bytes).digest("hex");
                 const stagedFile = path.join(stagingDirectory, ...relative.split("/"));
                 await mkdir(path.dirname(stagedFile), { recursive: true });
                 await writeFile(stagedFile, bytes, { flag: "wx" });
@@ -198,7 +407,10 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                 sourceCommit: component.commit,
                 manifestSha256: component.manifestSha256,
                 installPath: installRelative,
-                files: manifest.files.map(file => file.path)
+                files: manifest.files.map(file => file.path),
+                fileHashes,
+                dependencies: manifest.dependencies,
+                history: []
             };
 
             await this.writeLock(root, lock);
@@ -226,18 +438,22 @@ public async getCatalog(): Promise<CatalogComponent[]> {
         await this.assertNoSymlinkPath(root, installRelative);
         await this.assertNoSymlinkPath(root, ".esp-native");
         await this.assertNoSymlinkPath(root, ".esp-native/component-staging");
-        const actualFiles = await this.collectFiles(targetDirectory);
-        const expectedFiles = installed.files.map(file => this.validateRelativeFile(file)).sort();
-
-        if (
-            actualFiles.length !== expectedFiles.length ||
-            actualFiles.some((file, index) => file !== expectedFiles[index])
-        ) {
+        const dependents = Object.values(lock.components).filter(item =>
+            item.id !== componentId &&
+            (item.dependencies ?? []).some(dependency =>
+                dependency.kind === "marketplace" && dependency.name === componentId
+            )
+        );
+        if (dependents.length > 0) {
             throw new Error(
-                "Cannot safely uninstall " + installed.name +
-                ": its directory contains missing or user-added files. No files were removed."
+                "Cannot uninstall " + installed.name + "; required by: " +
+                dependents.map(item => item.name).join(", ") + "."
             );
         }
+
+        const hashes = await this.ensureFileHashes(root, installed);
+        await this.verifyInstalledFiles(targetDirectory, installed, hashes);
+        await this.writeLock(root, lock);
 
         const backupDirectory = this.resolveInside(
             root,
@@ -258,6 +474,328 @@ public async getCatalog(): Promise<CatalogComponent[]> {
         await rm(backupDirectory, { recursive: true, force: true });
     }
 
+
+    private compareVersions(left: string, right: string): number {
+        const parse = (value: string): number[] | undefined => {
+            const match = value.trim().replace(/^v/i, "").match(/^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/);
+            return match ? match.slice(1, 4).map(Number) : undefined;
+        };
+        const a = parse(left);
+        const b = parse(right);
+        if (!a || !b) {
+            throw new Error("Unsupported semantic version: " + (!a ? left : right));
+        }
+        for (let index = 0; index < 3; index += 1) {
+            if (a[index] !== b[index]) {
+                return a[index] > b[index] ? 1 : -1;
+            }
+        }
+        return 0;
+    }
+
+    private satisfiesVersion(version: string, range: string): boolean {
+        const normalized = range.trim();
+        if (!normalized || normalized === "*" || normalized.toLowerCase() === "latest") {
+            return true;
+        }
+        const terms = normalized.split(/\s*,\s*|\s+/).filter(Boolean);
+        return terms.every(term => {
+            const match = term.match(/^(\^|~|>=|<=|>|<|=)?v?(\d+\.\d+\.\d+)$/);
+            if (!match) {
+                return term === version;
+            }
+            const operator = match[1] ?? "=";
+            const required = match[2];
+            const comparison = this.compareVersions(version, required);
+            if (operator === "^") {
+                const parts = required.split(".").map(Number);
+                const upper = parts[0] > 0
+                    ? (parts[0] + 1) + ".0.0"
+                    : parts[1] > 0
+                        ? "0." + (parts[1] + 1) + ".0"
+                        : "0.0." + (parts[2] + 1);
+                return comparison >= 0 && this.compareVersions(version, upper) < 0;
+            }
+            if (operator === "~") {
+                const parts = required.split(".").map(Number);
+                const upper = parts[0] + "." + (parts[1] + 1) + ".0";
+                return comparison >= 0 && this.compareVersions(version, upper) < 0;
+            }
+            if (operator === ">=") return comparison >= 0;
+            if (operator === "<=") return comparison <= 0;
+            if (operator === ">") return comparison > 0;
+            if (operator === "<") return comparison < 0;
+            return comparison === 0;
+        });
+    }
+
+    private async ensureFileHashes(
+        root: string,
+        installed: InstalledComponent
+    ): Promise<Record<string, string>> {
+        if (installed.fileHashes) {
+            return installed.fileHashes;
+        }
+
+        // Migrate legacy lock entries only after verifying the installed files
+        // against the exact manifest and Git blob hashes from their source commit.
+        if (!/^[a-f0-9]{40}$/i.test(installed.sourceCommit)) {
+            throw new Error("Legacy installation has no valid source commit; reinstall it to manage safely.");
+        }
+
+        const registryText = await this.requestText(
+            RAW_ROOT + "/" + REPOSITORY + "/" + installed.sourceCommit + "/components/registry.json"
+        );
+        const registry = this.asRecord(JSON.parse(registryText)) as unknown as RegistryFile;
+        if (
+            registry.schemaVersion !== 1 ||
+            registry.repository !== REPOSITORY ||
+            !Array.isArray(registry.components)
+        ) {
+            throw new Error("Cannot migrate legacy installation: source registry is invalid.");
+        }
+
+        const entryValue = registry.components.find(value => {
+            const item = this.asRecord(value);
+            return item.id === installed.id && item.status !== "quarantined";
+        });
+        if (!entryValue) {
+            throw new Error("Cannot migrate legacy installation: source package is no longer in its registry.");
+        }
+
+        const entry = this.validateRegistryEntry(entryValue);
+        if (!entry.manifest.startsWith(entry.path + "/")) {
+            throw new Error("Legacy package manifest path is invalid.");
+        }
+
+        const manifestText = await this.requestText(
+            RAW_ROOT + "/" + REPOSITORY + "/" + installed.sourceCommit + "/" +
+            this.urlPath("components/" + entry.manifest)
+        );
+        if (createHash("sha256").update(manifestText, "utf8").digest("hex") !== installed.manifestSha256) {
+            throw new Error("Cannot migrate legacy installation: manifest hash does not match the lock file.");
+        }
+
+        const manifest = this.validateManifest(JSON.parse(manifestText), entry);
+        const expected = installed.files.map(file => this.validateRelativeFile(file)).sort();
+        const manifestFiles = manifest.files.map(file => file.path).sort();
+        if (
+            manifest.version !== installed.version ||
+            expected.length !== manifestFiles.length ||
+            expected.some((file, index) => file !== manifestFiles[index])
+        ) {
+            throw new Error("Cannot migrate legacy installation: package file list has changed.");
+        }
+
+        const directory = this.resolveInside(root, this.validateInstallPath(installed.installPath));
+        const hashes: Record<string, string> = {};
+        for (const file of manifest.files) {
+            const bytes = await readFile(path.join(directory, ...file.path.split("/")));
+            if (this.gitBlobSha1(bytes).toLowerCase() !== file.gitBlobSha1.toLowerCase()) {
+                throw new Error(
+                    "Legacy component file was modified: " + installed.id + "/" + file.path +
+                    ". Restore the original package or back up and reinstall it."
+                );
+            }
+            hashes[file.path] = createHash("sha256").update(bytes).digest("hex");
+        }
+
+        installed.fileHashes = hashes;
+        installed.dependencies = manifest.dependencies;
+        return hashes;
+    }
+
+    private async verifyInstalledFiles(
+        directory: string,
+        installed: InstalledComponent,
+        hashes: Record<string, string>
+    ): Promise<void> {
+        const actualFiles = await this.collectFiles(directory);
+        const expectedFiles = installed.files.map(file => this.validateRelativeFile(file)).sort();
+
+        if (
+            actualFiles.length !== expectedFiles.length ||
+            actualFiles.some((file, index) => file !== expectedFiles[index])
+        ) {
+            throw new Error(
+                "Cannot safely modify " + installed.name +
+                ": its directory contains missing or user-added files. No files were removed."
+            );
+        }
+
+        for (const relative of expectedFiles) {
+            const expectedHash = hashes[relative];
+            if (!expectedHash || !/^[a-f0-9]{64}$/i.test(expectedHash)) {
+                throw new Error("Lock file has no valid SHA-256 for " + installed.id + "/" + relative + ".");
+            }
+            const bytes = await readFile(path.join(directory, ...relative.split("/")));
+            const actualHash = createHash("sha256").update(bytes).digest("hex");
+            if (actualHash !== expectedHash.toLowerCase()) {
+                throw new Error(
+                    "Cannot safely modify " + installed.name + ": file was changed locally: " +
+                    relative + ". No files were removed or overwritten."
+                );
+            }
+        }
+    }
+
+    private snapshotInstalled(installed: InstalledComponent): InstalledVersionSnapshot {
+        if (!installed.fileHashes) {
+            throw new Error("Cannot create version history without verified file hashes.");
+        }
+        return {
+            id: installed.id,
+            name: installed.name,
+            version: installed.version,
+            sourceCommit: installed.sourceCommit,
+            manifestSha256: installed.manifestSha256,
+            installPath: installed.installPath,
+            files: [...installed.files],
+            fileHashes: { ...installed.fileHashes }
+        };
+    }
+
+    private async replaceInstalledComponent(
+        workspaceRoot: string,
+        component: CatalogComponent,
+        historyOverride?: InstalledVersionSnapshot[]
+    ): Promise<void> {
+        const root = path.resolve(workspaceRoot);
+        const lock = await this.readLock(root);
+        const installed = lock.components[component.manifest.id];
+        if (!installed) {
+            throw new Error(component.manifest.name + " is not installed.");
+        }
+        if (installed.installPath !== "components/" + component.manifest.installDirectory) {
+            throw new Error(
+                "The component install directory changed. Automatic update is refused; reinstall manually."
+            );
+        }
+        for (const dependency of component.manifest.dependencies) {
+            if (dependency.kind !== "marketplace") {
+                continue;
+            }
+            const required = lock.components[dependency.name];
+            if (!required || !this.satisfiesVersion(required.version, dependency.version ?? "*")) {
+                throw new Error(
+                    component.manifest.name + " requires installed Marketplace dependency " +
+                    dependency.name + " " + (dependency.version ?? "*") + "."
+                );
+            }
+        }
+        const targetDirectory = this.resolveInside(root, this.validateInstallPath(installed.installPath));
+        await this.assertNoSymlinkPath(root, installed.installPath);
+        await this.assertNoSymlinkPath(root, ".esp-native");
+        await this.assertNoSymlinkPath(root, ".esp-native/component-staging");
+
+        const oldHashes = await this.ensureFileHashes(root, installed);
+        await this.verifyInstalledFiles(targetDirectory, installed, oldHashes);
+        await this.writeLock(root, lock);
+
+        const stagingRoot = this.resolveInside(
+            root,
+            ".esp-native/component-staging/update-" + randomUUID()
+        );
+        const packageDirectory = path.join(stagingRoot, "package");
+        const backupDirectory = path.join(stagingRoot, "previous");
+        let oldMoved = false;
+        let newMoved = false;
+        const newHashes: Record<string, string> = {};
+
+        try {
+            await mkdir(packageDirectory, { recursive: true });
+            for (const file of component.manifest.files) {
+                const relative = this.validateRelativeFile(file.path);
+                const bytes = await this.requestBuffer(
+                    RAW_ROOT + "/" + REPOSITORY + "/" + component.commit + "/" +
+                    this.urlPath("components/" + component.repositoryPath + "/" + relative)
+                );
+                if (this.gitBlobSha1(bytes).toLowerCase() !== file.gitBlobSha1.toLowerCase()) {
+                    throw new Error("Integrity verification failed for " + component.manifest.id + "/" + relative);
+                }
+                newHashes[relative] = createHash("sha256").update(bytes).digest("hex");
+                const stagedFile = path.join(packageDirectory, ...relative.split("/"));
+                await mkdir(path.dirname(stagedFile), { recursive: true });
+                await writeFile(stagedFile, bytes, { flag: "wx" });
+            }
+
+            await rename(targetDirectory, backupDirectory);
+            oldMoved = true;
+            await rename(packageDirectory, targetDirectory);
+            newMoved = true;
+
+            const history = historyOverride ?? [
+                ...(installed.history ?? []),
+                this.snapshotInstalled(installed)
+            ].slice(-5);
+
+            lock.components[component.manifest.id] = {
+                id: component.manifest.id,
+                name: component.manifest.name,
+                version: component.manifest.version,
+                sourceCommit: component.commit,
+                manifestSha256: component.manifestSha256,
+                installPath: installed.installPath,
+                files: component.manifest.files.map(file => file.path),
+                fileHashes: newHashes,
+                dependencies: component.manifest.dependencies,
+                history
+            };
+            await this.writeLock(root, lock);
+        } catch (error) {
+            if (newMoved) {
+                await rm(targetDirectory, { recursive: true, force: true });
+            }
+            if (oldMoved) {
+                await rename(backupDirectory, targetDirectory);
+            }
+            throw error;
+        } finally {
+            await rm(stagingRoot, { recursive: true, force: true });
+        }
+    }
+
+    private async getComponentAtCommit(
+        componentId: string,
+        commit: string
+    ): Promise<CatalogComponent> {
+        if (!/^[a-f0-9]{40}$/i.test(commit)) {
+            throw new Error("Invalid historical component commit.");
+        }
+        const registryText = await this.requestText(
+            RAW_ROOT + "/" + REPOSITORY + "/" + commit + "/components/registry.json"
+        );
+        const registry = this.asRecord(JSON.parse(registryText)) as unknown as RegistryFile;
+        if (
+            registry.schemaVersion !== 1 ||
+            registry.repository !== REPOSITORY ||
+            !Array.isArray(registry.components)
+        ) {
+            throw new Error("Historical Marketplace registry is invalid.");
+        }
+        const value = registry.components.find(candidate => {
+            const item = this.asRecord(candidate);
+            return item.id === componentId && item.status !== "quarantined";
+        });
+        if (!value) {
+            throw new Error("Historical component is no longer available in its source commit.");
+        }
+        const entry = this.validateRegistryEntry(value);
+        if (!entry.manifest.startsWith(entry.path + "/")) {
+            throw new Error("Historical manifest path escapes its package directory.");
+        }
+        const manifestText = await this.requestText(
+            RAW_ROOT + "/" + REPOSITORY + "/" + commit + "/" +
+            this.urlPath("components/" + entry.manifest)
+        );
+        return {
+            manifest: this.validateManifest(JSON.parse(manifestText), entry),
+            repositoryPath: entry.path,
+            commit,
+            manifestSha256: createHash("sha256").update(manifestText, "utf8").digest("hex")
+        };
+    }
+
     private async readLock(root: string): Promise<LockFile> {
         try {
             const parsed: unknown = JSON.parse(await readFile(path.join(root, LOCK_NAME), "utf8"));
@@ -271,6 +809,77 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                 Array.isArray(record.components)
             ) {
                 throw new Error(LOCK_NAME + " has an unsupported or invalid schema.");
+            }
+
+            for (const [id, value] of Object.entries(record.components as Record<string, unknown>)) {
+                const component = this.asRecord(value);
+                if (
+                    component.id !== id ||
+                    typeof component.name !== "string" ||
+                    typeof component.version !== "string" ||
+                    typeof component.sourceCommit !== "string" ||
+                    typeof component.manifestSha256 !== "string" ||
+                    typeof component.installPath !== "string" ||
+                    !Array.isArray(component.files) ||
+                    !component.files.every(file => typeof file === "string")
+                ) {
+                    throw new Error(LOCK_NAME + " contains an invalid installed component entry.");
+                }
+                this.validateInstallPath(component.installPath);
+
+                if (component.fileHashes !== undefined) {
+                    const hashes = this.asRecord(component.fileHashes);
+                    for (const [file, hash] of Object.entries(hashes)) {
+                        this.validateRelativeFile(file);
+                        if (typeof hash !== "string" || !/^[a-f0-9]{64}$/i.test(hash)) {
+                            throw new Error(LOCK_NAME + " contains an invalid file hash.");
+                        }
+                    }
+                }
+                if (component.dependencies !== undefined) {
+                    if (!Array.isArray(component.dependencies)) {
+                        throw new Error(LOCK_NAME + " contains invalid dependency metadata.");
+                    }
+                    for (const dependencyValue of component.dependencies) {
+                        const dependency = this.asRecord(dependencyValue);
+                        if (
+                            typeof dependency.name !== "string" ||
+                            (dependency.visibility !== "public" && dependency.visibility !== "private") ||
+                            (dependency.kind !== "idf" && dependency.kind !== "marketplace") ||
+                            (dependency.version !== undefined && typeof dependency.version !== "string")
+                        ) {
+                            throw new Error(LOCK_NAME + " contains an invalid dependency entry.");
+                        }
+                    }
+                }
+                if (component.history !== undefined) {
+                    if (!Array.isArray(component.history)) {
+                        throw new Error(LOCK_NAME + " contains invalid version history.");
+                    }
+                    for (const snapshotValue of component.history) {
+                        const snapshot = this.asRecord(snapshotValue);
+                        if (
+                            snapshot.id !== id ||
+                            typeof snapshot.name !== "string" ||
+                            typeof snapshot.version !== "string" ||
+                            typeof snapshot.sourceCommit !== "string" ||
+                            typeof snapshot.manifestSha256 !== "string" ||
+                            typeof snapshot.installPath !== "string" ||
+                            !Array.isArray(snapshot.files) ||
+                            !snapshot.files.every(file => typeof file === "string")
+                        ) {
+                            throw new Error(LOCK_NAME + " contains an invalid version snapshot.");
+                        }
+                        this.validateInstallPath(snapshot.installPath);
+                        const snapshotHashes = this.asRecord(snapshot.fileHashes);
+                        for (const [file, hash] of Object.entries(snapshotHashes)) {
+                            this.validateRelativeFile(file);
+                            if (typeof hash !== "string" || !/^[a-f0-9]{64}$/i.test(hash)) {
+                                throw new Error(LOCK_NAME + " contains an invalid historical file hash.");
+                            }
+                        }
+                    }
+                }
             }
 
             return record as unknown as LockFile;
@@ -384,13 +993,24 @@ public async getCatalog(): Promise<CatalogComponent[]> {
         const dependencies = Array.isArray(item.dependencies)
             ? item.dependencies.map((value: unknown) => {
                 const dep = this.asRecord(value);
+                const kind = dep.kind === undefined ? "idf" : dep.kind;
                 if (
                     typeof dep.name !== "string" ||
-                    (dep.visibility !== "public" && dep.visibility !== "private")
+                    (dep.visibility !== "public" && dep.visibility !== "private") ||
+                    (kind !== "idf" && kind !== "marketplace") ||
+                    (dep.version !== undefined && typeof dep.version !== "string")
                 ) {
                     throw new Error(entry.id + ": invalid dependency declaration.");
                 }
-                return { name: dep.name, visibility: dep.visibility };
+                if (kind === "marketplace" && !/^[a-z0-9][a-z0-9._-]{1,80}$/.test(dep.name)) {
+                    throw new Error(entry.id + ": invalid Marketplace dependency ID.");
+                }
+                return {
+                    name: dep.name,
+                    visibility: dep.visibility,
+                    kind,
+                    ...(typeof dep.version === "string" ? { version: dep.version } : {})
+                };
             })
             : [];
 
@@ -556,9 +1176,12 @@ private requestBuffer(url: string, redirects = 0): Promise<Buffer> {
         );
     }
 
-    if (target.protocol !== "https:") {
+    if (
+        target.protocol !== "https:" ||
+        !["api.github.com", "raw.githubusercontent.com"].includes(target.hostname)
+    ) {
         return Promise.reject(
-            new Error("Only HTTPS marketplace URLs are permitted.")
+            new Error("Marketplace request URL is not an approved GitHub HTTPS endpoint.")
         );
     }
 
@@ -722,7 +1345,14 @@ private requestBuffer(url: string, redirects = 0): Promise<Buffer> {
                             );
                         }
 
-                        const redirectUrl = new URL(location, target).toString();
+                        const redirect = new URL(location, target);
+                        if (
+                            redirect.protocol !== "https:" ||
+                            !["api.github.com", "raw.githubusercontent.com"].includes(redirect.hostname)
+                        ) {
+                            throw new Error("Marketplace redirect target is not an approved GitHub HTTPS endpoint.");
+                        }
+                        const redirectUrl = redirect.toString();
 
                         settled = true;
                         cleanup();
