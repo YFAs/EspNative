@@ -1181,6 +1181,9 @@ esp_err_t ds18b20_trigger_conversion(ds18b20_device_handle_t device)
     if (device == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (device->parasite_power) {
+        return ESP_ERR_NOT_SUPPORTED; /* no strong pull-up control is available */
+    }
     ret = bus_lock(device->bus);
     if (ret != ESP_OK) {
         return ret;
@@ -1210,6 +1213,12 @@ esp_err_t ds18b20_trigger_conversion_all(ds18b20_bus_handle_t bus)
     if (bus->device_count == 0U) {
         bus_unlock(bus);
         return ESP_ERR_NOT_FOUND;
+    }
+    for (size_t i = 0U; i < bus->device_count; i++) {
+        if (bus->devices[i].parasite_power) {
+            bus_unlock(bus);
+            return ESP_ERR_NOT_SUPPORTED; /* SKIP ROM would require strong pull-up for this sensor */
+        }
     }
     /* SKIP ROM + Convert T is executed by every sensor on the bus */
     memset(&fake, 0, sizeof(fake));
@@ -1426,6 +1435,9 @@ static esp_err_t write_scratchpad(ds18b20_device_t *dev, uint8_t th, uint8_t tl,
     TickType_t delay_ticks;
     esp_err_t ret;
 
+    if (dev->parasite_power) {
+        return ESP_ERR_NOT_SUPPORTED; /* Copy Scratchpad requires strong pull-up for parasite power */
+    }
     ret = bus_lock(dev->bus);
     if (ret != ESP_OK) {
         return ret;
