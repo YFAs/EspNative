@@ -67,6 +67,20 @@ export class ComponentProjectIntegration {
             return;
         }
 
+        const directory = path.dirname(preview.filePath);
+        for (const candidate of [directory, preview.filePath]) {
+            const info = await lstat(candidate);
+            if (info.isSymbolicLink()) {
+                throw new Error("Refusing to modify a symbolic-link CMake path.");
+            }
+            if (candidate === directory && !info.isDirectory()) {
+                throw new Error("The application's CMake directory is no longer a directory.");
+            }
+            if (candidate === preview.filePath && !info.isFile()) {
+                throw new Error("The application's CMake file is no longer a regular file.");
+            }
+        }
+
         const currentContent = await readFile(preview.filePath, "utf8");
         if (currentContent !== preview.originalContent) {
             throw new Error(
