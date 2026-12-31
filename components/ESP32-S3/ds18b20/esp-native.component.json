@@ -67,7 +67,7 @@
     },
     {
       "path": "include/ds18b20.h",
-      "gitBlobSha1": "66a512ad56debc6ed5ce671431d86fba5429e2d1"
+      "gitBlobSha1": "6de85f1880c3d2dc74efbe0a00d1a04b70507cb4"
     },
     {
       "path": "ds18b20.c",
