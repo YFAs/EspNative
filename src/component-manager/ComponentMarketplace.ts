@@ -154,8 +154,12 @@ public async getCatalog(): Promise<CatalogComponent[]> {
         installed: InstalledComponent[],
         target: string
     ): CatalogComponent[] {
-        const byId = new Map(catalog.map(item => [item.manifest.id, item]));
-        const installedById = new Map(installed.map(item => [item.id, item]));
+        const byId = new Map<string, CatalogComponent>(
+            catalog.map(item => [item.manifest.id, item] as const)
+        );
+        const installedById = new Map<string, InstalledComponent>(
+            installed.map(item => [item.id, item] as const)
+        );
         const visiting = new Set<string>();
         const visited = new Set<string>();
         const ordered: CatalogComponent[] = [];
@@ -285,7 +289,9 @@ public async getCatalog(): Promise<CatalogComponent[]> {
         installed: InstalledComponent[],
         catalog: CatalogComponent[]
     ): Array<{ installed: InstalledComponent; latest: CatalogComponent }> {
-        const byId = new Map(catalog.map(item => [item.manifest.id, item]));
+        const byId = new Map<string, CatalogComponent>(
+            catalog.map(item => [item.manifest.id, item] as const)
+        );
         return installed.flatMap(item => {
             const latest = byId.get(item.id);
             if (!latest || this.compareVersions(latest.manifest.version, item.version) <= 0) {
@@ -1169,9 +1175,12 @@ private requestBuffer(url: string, redirects = 0): Promise<Buffer> {
         );
     }
 
-    if (target.protocol !== "https:") {
+    if (
+        target.protocol !== "https:" ||
+        !["api.github.com", "raw.githubusercontent.com"].includes(target.hostname)
+    ) {
         return Promise.reject(
-            new Error("Only HTTPS marketplace URLs are permitted.")
+            new Error("Marketplace request URL is not an approved GitHub HTTPS endpoint.")
         );
     }
 
@@ -1335,7 +1344,14 @@ private requestBuffer(url: string, redirects = 0): Promise<Buffer> {
                             );
                         }
 
-                        const redirectUrl = new URL(location, target).toString();
+                        const redirect = new URL(location, target);
+                        if (
+                            redirect.protocol !== "https:" ||
+                            !["api.github.com", "raw.githubusercontent.com"].includes(redirect.hostname)
+                        ) {
+                            throw new Error("Marketplace redirect target is not an approved GitHub HTTPS endpoint.");
+                        }
+                        const redirectUrl = redirect.toString();
 
                         settled = true;
                         cleanup();
