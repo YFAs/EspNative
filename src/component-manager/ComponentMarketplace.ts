@@ -312,7 +312,8 @@ public async getCatalog(): Promise<CatalogComponent[]> {
         const root = path.resolve(workspaceRoot);
         const lock = await this.readLock(root);
         const installed = lock.components[componentId];
-        const previous = installed?.history?.[installed.history.length - 1];
+        const history = installed?.history ?? [];
+        const previous = history[history.length - 1];
 
         if (!installed || !previous) {
             throw new Error("No previous version is available for " + componentId + ".");
@@ -329,7 +330,7 @@ public async getCatalog(): Promise<CatalogComponent[]> {
         await this.replaceInstalledComponent(
             root,
             historical,
-            installed.history.slice(0, -1)
+            history.slice(0, -1)
         );
     }
 
