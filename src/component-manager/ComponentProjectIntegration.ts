@@ -107,7 +107,8 @@ export class ComponentProjectIntegration {
         componentName: string,
         visibility: ComponentVisibility
     ): string {
-        const calls = [...source.matchAll(/\bidf_component_register\s*\(/gi)];
+        const searchableSource = this.maskCmakeNonCode(source);
+        const calls = [...searchableSource.matchAll(/\bidf_component_register\s*\(/gi)];
         if (calls.length !== 1) {
             throw new Error(
                 "Expected exactly one idf_component_register(...) in main/CMakeLists.txt."
@@ -122,9 +123,11 @@ export class ComponentProjectIntegration {
         }
 
         const body = source.slice(open + 1, close);
-        const sections = [...body.matchAll(
+        const searchableBody = this.maskCmakeNonCode(body);
+        const sections = [...searchableBody.matchAll(
             /\b(SRCS|SRC_DIRS|INCLUDE_DIRS|PRIV_INCLUDE_DIRS|REQUIRES|PRIV_REQUIRES|WHOLE_ARCHIVE|EMBED_FILES|EMBED_TXTFILES|KCONFIG|KCONFIG_PROJBUILD|LDFRAGMENTS)\b/g
         )];
+        const newline = source.includes("\r\n") ? "\r\n" : "\n";
 
         for (let index = 0; index < sections.length; index += 1) {
             const section = sections[index][1];
@@ -148,15 +151,85 @@ export class ComponentProjectIntegration {
             const insertionPoint = requestedSection.index! + visibility.length;
             updatedBody =
                 body.slice(0, insertionPoint) +
-                "\n        " + componentName +
+                newline + "        " + componentName +
                 body.slice(insertionPoint);
         } else {
             updatedBody =
                 body.replace(/\s*$/, "") +
-                "\n    " + visibility + "\n        " + componentName + "\n";
+                newline + "    " + visibility + newline + "        " + componentName + newline;
         }
 
         return source.slice(0, open + 1) + updatedBody + source.slice(close);
+    }
+
+
+    private maskCmakeNonCode(source: string): string {
+        const characters = source.split("");
+        let inQuote = false;
+        let escaped = false;
+        let inComment = false;
+
+        const mask = (index: number): void => {
+            if (characters[index] !== "\r" && characters[index] !== "\n") {
+                characters[index] = " ";
+            }
+        };
+
+        for (let index = 0; index < source.length; index += 1) {
+            const character = source[index];
+            if (inComment) {
+                if (character === "\n") {
+                    inComment = false;
+                } else {
+                    mask(index);
+                }
+                continue;
+            }
+            if (inQuote) {
+                mask(index);
+                if (escaped) {
+                    escaped = false;
+                } else if (character === "\\") {
+                    escaped = true;
+                } else if (character === "\"") {
+                    inQuote = false;
+                }
+                continue;
+            }
+            if (character === "#") {
+                const bracketComment = source.slice(index + 1).match(/^\[(=*)\[/);
+                if (bracketComment) {
+                    const closing = "]" + bracketComment[1] + "]";
+                    const end = source.indexOf(closing, index + 1 + bracketComment[0].length);
+                    const limit = end < 0 ? source.length : end + closing.length;
+                    for (let position = index; position < limit; position += 1) {
+                        mask(position);
+                    }
+                    index = limit - 1;
+                } else {
+                    inComment = true;
+                    mask(index);
+                }
+                continue;
+            }
+            const bracketArgument = source.slice(index).match(/^\[(=*)\[/);
+            if (bracketArgument) {
+                const closing = "]" + bracketArgument[1] + "]";
+                const end = source.indexOf(closing, index + bracketArgument[0].length);
+                const limit = end < 0 ? source.length : end + closing.length;
+                for (let position = index; position < limit; position += 1) {
+                    mask(position);
+                }
+                index = limit - 1;
+                continue;
+            }
+            if (character === "\"") {
+                inQuote = true;
+                mask(index);
+            }
+        }
+
+        return characters.join("");
     }
 
     private findMatchingParen(source: string, open: number): number {
@@ -185,7 +258,27 @@ export class ComponentProjectIntegration {
                 continue;
             }
             if (character === "#") {
-                inComment = true;
+                const commentBracket = source.slice(index + 1).match(/^\[(=*)\[/);
+                if (commentBracket) {
+                    const closing = "]" + commentBracket[1] + "]";
+                    const end = source.indexOf(closing, index + 1 + commentBracket[0].length);
+                    if (end < 0) {
+                        return -1;
+                    }
+                    index = end + closing.length - 1;
+                } else {
+                    inComment = true;
+                }
+                continue;
+            }
+            const bracketArgument = source.slice(index).match(/^\[(=*)\[/);
+            if (bracketArgument) {
+                const closing = "]" + bracketArgument[1] + "]";
+                const end = source.indexOf(closing, index + bracketArgument[0].length);
+                if (end < 0) {
+                    return -1;
+                }
+                index = end + closing.length - 1;
                 continue;
             }
             if (character === "\"") {
