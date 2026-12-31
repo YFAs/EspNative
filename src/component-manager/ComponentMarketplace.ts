@@ -804,6 +804,39 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                 throw new Error(LOCK_NAME + " has an unsupported or invalid schema.");
             }
 
+            for (const [id, value] of Object.entries(record.components as Record<string, unknown>)) {
+                const component = this.asRecord(value);
+                if (
+                    component.id !== id ||
+                    typeof component.name !== "string" ||
+                    typeof component.version !== "string" ||
+                    typeof component.sourceCommit !== "string" ||
+                    typeof component.manifestSha256 !== "string" ||
+                    typeof component.installPath !== "string" ||
+                    !Array.isArray(component.files) ||
+                    !component.files.every(file => typeof file === "string")
+                ) {
+                    throw new Error(LOCK_NAME + " contains an invalid installed component entry.");
+                }
+                this.validateInstallPath(component.installPath);
+
+                if (component.fileHashes !== undefined) {
+                    const hashes = this.asRecord(component.fileHashes);
+                    for (const [file, hash] of Object.entries(hashes)) {
+                        this.validateRelativeFile(file);
+                        if (typeof hash !== "string" || !/^[a-f0-9]{64}$/i.test(hash)) {
+                            throw new Error(LOCK_NAME + " contains an invalid file hash.");
+                        }
+                    }
+                }
+                if (component.dependencies !== undefined && !Array.isArray(component.dependencies)) {
+                    throw new Error(LOCK_NAME + " contains invalid dependency metadata.");
+                }
+                if (component.history !== undefined && !Array.isArray(component.history)) {
+                    throw new Error(LOCK_NAME + " contains invalid version history.");
+                }
+            }
+
             return record as unknown as LockFile;
         } catch (error) {
             if (this.errorCode(error) === "ENOENT") {
