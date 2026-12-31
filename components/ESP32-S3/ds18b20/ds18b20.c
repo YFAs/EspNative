@@ -1094,6 +1094,7 @@ esp_err_t ds18b20_init_single(ds18b20_bus_handle_t bus, ds18b20_device_handle_t 
     if ((bus == NULL) || (ret_device == NULL)) {
         return ESP_ERR_INVALID_ARG;
     }
+    *ret_device = NULL;
     ret = bus_lock(bus);
     if (ret != ESP_OK) {
         return ret;
