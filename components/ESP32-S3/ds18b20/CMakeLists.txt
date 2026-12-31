@@ -8,6 +8,7 @@ idf_component_register(
         esp_driver_rmt
         esp_timer
         freertos
+        heap
         log
         soc
 )
