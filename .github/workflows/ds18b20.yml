@@ -1,5 +1,9 @@
 name: DS18B20 ESP-IDF Build
 
+concurrency:
+  group: ds18b20-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   pull_request:
     paths:
