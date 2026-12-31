@@ -829,11 +829,49 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                         }
                     }
                 }
-                if (component.dependencies !== undefined && !Array.isArray(component.dependencies)) {
-                    throw new Error(LOCK_NAME + " contains invalid dependency metadata.");
+                if (component.dependencies !== undefined) {
+                    if (!Array.isArray(component.dependencies)) {
+                        throw new Error(LOCK_NAME + " contains invalid dependency metadata.");
+                    }
+                    for (const dependencyValue of component.dependencies) {
+                        const dependency = this.asRecord(dependencyValue);
+                        if (
+                            typeof dependency.name !== "string" ||
+                            (dependency.visibility !== "public" && dependency.visibility !== "private") ||
+                            (dependency.kind !== "idf" && dependency.kind !== "marketplace") ||
+                            (dependency.version !== undefined && typeof dependency.version !== "string")
+                        ) {
+                            throw new Error(LOCK_NAME + " contains an invalid dependency entry.");
+                        }
+                    }
                 }
-                if (component.history !== undefined && !Array.isArray(component.history)) {
-                    throw new Error(LOCK_NAME + " contains invalid version history.");
+                if (component.history !== undefined) {
+                    if (!Array.isArray(component.history)) {
+                        throw new Error(LOCK_NAME + " contains invalid version history.");
+                    }
+                    for (const snapshotValue of component.history) {
+                        const snapshot = this.asRecord(snapshotValue);
+                        if (
+                            snapshot.id !== id ||
+                            typeof snapshot.name !== "string" ||
+                            typeof snapshot.version !== "string" ||
+                            typeof snapshot.sourceCommit !== "string" ||
+                            typeof snapshot.manifestSha256 !== "string" ||
+                            typeof snapshot.installPath !== "string" ||
+                            !Array.isArray(snapshot.files) ||
+                            !snapshot.files.every(file => typeof file === "string")
+                        ) {
+                            throw new Error(LOCK_NAME + " contains an invalid version snapshot.");
+                        }
+                        this.validateInstallPath(snapshot.installPath);
+                        const snapshotHashes = this.asRecord(snapshot.fileHashes);
+                        for (const [file, hash] of Object.entries(snapshotHashes)) {
+                            this.validateRelativeFile(file);
+                            if (typeof hash !== "string" || !/^[a-f0-9]{64}$/i.test(hash)) {
+                                throw new Error(LOCK_NAME + " contains an invalid historical file hash.");
+                            }
+                        }
+                    }
                 }
             }
 
