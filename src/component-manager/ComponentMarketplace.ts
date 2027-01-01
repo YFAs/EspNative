@@ -2,6 +2,7 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { connect as tlsConnect } from "node:tls";
 import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { loadMarketplaceRegistry } from "../marketplace/MarketplaceRegistry";
 
 export interface ComponentDependency {
     name: string;
@@ -44,7 +45,7 @@ export interface ComponentManifest {
         sources: string[];
     };
     dependencies: ComponentDependency[];
-    files: Array<{ path: string; gitBlobSha1: string }>;
+    files: Array<{ path: string; gitBlobSha1: string; sha256?: string }>;
 }
 
 export interface CatalogComponent {
@@ -87,18 +88,13 @@ const LOCK_NAME = "esp-native.lock.json";
 export class ComponentMarketplace {
 
 public async getCatalog(): Promise<CatalogComponent[]> {
-    const commitData = this.asRecord(await this.requestJson(
-        API_ROOT + "/repos/" + REPOSITORY + "/commits/main"
-    ));
-
-    const commit = commitData.sha;
-
-    if (typeof commit !== "string" || !/^[a-f0-9]{40}$/i.test(commit)) {
-        throw new Error("GitHub returned an invalid marketplace commit SHA.");
-    }
+    const catalogSnapshot = await loadMarketplaceRegistry();
+    const commit = catalogSnapshot.commit;
+    const registryPath = catalogSnapshot.registry.components.registry;
 
     const registryText = await this.requestText(
-        RAW_ROOT + "/" + REPOSITORY + "/" + commit + "/components/registry.json"
+        RAW_ROOT + "/" + REPOSITORY + "/" + commit + "/" +
+        this.urlPath(registryPath)
     );
 
     const registry = this.asRecord(JSON.parse(registryText)) as unknown as RegistryFile;
@@ -166,7 +162,10 @@ public async getCatalog(): Promise<CatalogComponent[]> {
         }
 
         if (this.gitBlobSha1(bytes).toLowerCase() !== file.gitBlobSha1.toLowerCase()) {
-            throw new Error("README integrity verification failed for " + component.manifest.id + ".");
+            throw new Error("README Git blob integrity verification failed for " + component.manifest.id + ".");
+        }
+        if (file.sha256 && createHash("sha256").update(bytes).digest("hex") !== file.sha256.toLowerCase()) {
+            throw new Error("README SHA-256 verification against the source manifest failed for " + component.manifest.id + ".");
         }
 
         return bytes.toString("utf8").replace(/^\uFEFF/, "");
@@ -408,10 +407,14 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                 );
 
                 if (this.gitBlobSha1(bytes).toLowerCase() !== file.gitBlobSha1.toLowerCase()) {
-                    throw new Error("Integrity verification failed for " + manifest.id + "/" + relative);
+                    throw new Error("Git blob SHA-1 verification failed for " + manifest.id + "/" + relative);
                 }
 
-                fileHashes[relative] = createHash("sha256").update(bytes).digest("hex");
+                const actualSha256 = createHash("sha256").update(bytes).digest("hex");
+                if (file.sha256 && actualSha256 !== file.sha256.toLowerCase()) {
+                    throw new Error("SHA-256 verification against the original repository manifest failed for " + manifest.id + "/" + relative);
+                }
+                fileHashes[relative] = actualSha256;
                 const stagedFile = path.join(stagingDirectory, ...relative.split("/"));
                 await mkdir(path.dirname(stagedFile), { recursive: true });
                 await writeFile(stagedFile, bytes, { flag: "wx" });
@@ -997,13 +1000,16 @@ public async getCatalog(): Promise<CatalogComponent[]> {
             if (
                 typeof file.path !== "string" ||
                 typeof file.gitBlobSha1 !== "string" ||
-                !/^[a-f0-9]{40}$/i.test(file.gitBlobSha1)
+                !/^[a-f0-9]{40}$/i.test(file.gitBlobSha1) ||
+                (file.sha256 !== undefined &&
+                    (typeof file.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(file.sha256)))
             ) {
                 throw new Error(entry.id + ": invalid file integrity entry.");
             }
             return {
                 path: this.validateRelativeFile(file.path),
-                gitBlobSha1: file.gitBlobSha1
+                gitBlobSha1: file.gitBlobSha1,
+                ...(typeof file.sha256 === "string" ? { sha256: file.sha256.toLowerCase() } : {})
             };
         });
 
