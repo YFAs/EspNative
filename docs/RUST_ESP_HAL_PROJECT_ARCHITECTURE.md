@@ -90,3 +90,39 @@ Do not hardcode arbitrary `esp-hal`, Embassy, or `esp-rtos` versions in hand-wri
 - Never run Cargo/espflash for an ESP-IDF project unless a future explicit integration requires it.
 - Preserve existing ESP-IDF settings and build directory behavior.
 - Do not overwrite a non-empty destination directory.
+
+
+## Implemented in the initial project-creation increment
+
+- VS Code command: `ESP Native: Create Project`.
+- Framework-aware wizard with chip and runtime selection.
+- ESP-HAL generation via `esp-generate --headless`.
+- Minimal ESP-IDF C/FreeRTOS starter project.
+- `.esp-native/project.json` metadata and workspace framework/target settings.
+- Separate Rust toolchain setup command. It requires rustup to be installed first, then installs `espup`, the Espressif toolchains, `esp-generate`, and `espflash` after explicit confirmation.
+- ESP-HAL build via `cargo build --release`.
+- ESP-HAL flash and monitor via `espflash`; clean via `cargo clean`.
+- Diagnostics select Rust or ESP-IDF checks from project metadata.
+- Companion CLI source at `src/cli.ts`, exposed as the `espnative` npm binary.
+
+## CLI examples
+
+After compiling the extension and linking the local package globally with `npm link`:
+
+```powershell
+espnative create esphal
+espnative create esphal --target esp32s3 --runtime embassy --name SensorNode --output C:\ESP32\PROJECTS
+espnative create esphal --target esp32c3 --runtime bare-metal --name C3Blink --output C:\ESP32\PROJECTS
+espnative create espidf --target esp32s3 --name IdFApp --output C:\ESP32\PROJECTS
+```
+
+When required values are omitted, the CLI prompts in an interactive terminal. ESP-IDF always uses FreeRTOS; passing an ESP-HAL runtime such as Embassy to an ESP-IDF project is rejected.
+
+## Current backend boundaries
+
+- ESP-HAL uses Cargo and espflash. It does not require the ESP-IDF Python environment.
+- ESP-IDF continues to use the existing idf.py/Ninja implementation.
+- Both frameworks reuse the extension's serial-port selection setting.
+- Rust serial monitoring currently opens an external espflash terminal; the ESP-IDF monitor continues using the existing managed pseudoterminal.
+- The Rust backend currently supports a single binary Cargo target per project.
+- Toolchain installation requires rustup to be installed by the user before running the extension setup action.
