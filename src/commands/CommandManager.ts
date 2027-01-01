@@ -356,72 +356,167 @@ private getBuildJobs(): {
         );
     }
 
-    private async setupRustEnvironment(): Promise<void> {
-        const rustupCheck = await this.runner.run({
-            command: process.platform === "win32" ? "rustup.exe" : "rustup",
-            args: ["--version"],
-            cwd: process.cwd(),
-            env: process.env,
-            maxOutputCharacters: 20_000
-        }).catch(() => undefined);
+    private rustToolPaths() {
+        const profile = process.env.USERPROFILE || process.env.HOME || process.cwd();
+        const cargoHome = process.env.CARGO_HOME || path.join(profile, ".cargo");
+        const rustupHome = process.env.RUSTUP_HOME || path.join(profile, ".rustup");
+        const extension = process.platform === "win32" ? ".exe" : "";
 
-        if (!rustupCheck || rustupCheck.exitCode !== 0) {
-            const action = await vscode.window.showErrorMessage(
-                "Rust is not installed. Install rustup from https://rustup.rs, restart VS Code, then run Rust Setup again.",
-                "Open rustup.rs"
+        return {
+            cargoHome,
+            rustupHome,
+            bin: path.join(cargoHome, "bin"),
+            cargo: process.platform === "win32" ? path.join(cargoHome, "bin", "cargo.exe") : "cargo",
+            rustup: process.platform === "win32" ? path.join(cargoHome, "bin", "rustup.exe") : "rustup",
+            rustc: process.platform === "win32" ? path.join(cargoHome, "bin", "rustc.exe") : "rustc",
+            espup: path.join(cargoHome, "bin", `espup${extension}`),
+            espGenerate: path.join(cargoHome, "bin", `esp-generate${extension}`),
+            espflash: path.join(cargoHome, "bin", `espflash${extension}`),
+            xtensaGcc: path.join(
+                rustupHome,
+                "toolchains",
+                "esp",
+                "xtensa-esp-elf",
+                "bin",
+                `xtensa-esp32s3-elf-gcc${extension}`
+            )
+        };
+    }
+
+    private async fileExists(filePath: string): Promise<boolean> {
+        try {
+            await access(filePath);
+            return true;
+        } catch {
+            return false;
+        }
+    }
+
+    private async rustCommand(
+        command: string,
+        args: string[],
+        cwd: string,
+        env: NodeJS.ProcessEnv
+    ) {
+        return this.runner.run({
+            command,
+            args,
+            cwd,
+            env,
+            maxOutputCharacters: 100_000
+        }).catch(() => undefined);
+    }
+
+    private async setupRustEnvironment(): Promise<void> {
+        const paths = this.rustToolPaths();
+        const env: NodeJS.ProcessEnv = {
+            ...process.env,
+            PATH: [paths.bin, process.env.PATH || ""].filter(Boolean).join(path.delimiter)
+        };
+        const cwd = process.env.USERPROFILE || process.cwd();
+
+        if (!(await this.fileExists(paths.rustup))) {
+            throw new Error(vscode.l10n.t(
+                "Rustup was not found. Install Rust from https://rustup.rs and restart VS Code."
+            ));
+        }
+
+        if (!(await this.fileExists(paths.cargo))) {
+            throw new Error(vscode.l10n.t(
+                "Cargo was not found in {0}. Repair the Rust installation before continuing.",
+                paths.bin
+            ));
+        }
+
+        const [espupInstalled, generatorInstalled, espflashInstalled, espToolchainCheck, c3Targets] =
+            await Promise.all([
+                this.fileExists(paths.espup),
+                this.fileExists(paths.espGenerate),
+                this.fileExists(paths.espflash),
+                this.rustCommand(paths.rustc, ["+esp", "--version"], cwd, env),
+                this.rustCommand(paths.rustup, ["target", "list", "--installed", "--toolchain", "stable"], cwd, env)
+            ]);
+
+        const xtensaInstalled =
+            await this.fileExists(paths.xtensaGcc) &&
+            espToolchainCheck?.exitCode === 0;
+        const c3TargetInstalled =
+            c3Targets?.exitCode === 0 &&
+            c3Targets.stdout.split(/\r?\n/).some(line =>
+                line.trim() === "riscv32imc-unknown-none-elf"
             );
-            if (action === "Open rustup.rs") {
-                await vscode.env.openExternal(
-                    vscode.Uri.parse("https://rustup.rs")
-                );
-            }
+
+        const missing: string[] = [];
+        if (!espupInstalled) missing.push(vscode.l10n.t("espup installer"));
+        if (!xtensaInstalled) missing.push(vscode.l10n.t("ESP32-S3 Xtensa toolchain"));
+        if (!c3TargetInstalled) missing.push(vscode.l10n.t("ESP32-C3 Rust target"));
+        if (!generatorInstalled) missing.push(vscode.l10n.t("esp-generate"));
+        if (!espflashInstalled) missing.push(vscode.l10n.t("espflash"));
+
+        if (missing.length === 0) {
+            this.output.appendLine("[RUST SETUP] All required Rust tools are already installed. No installation was run.");
+            void vscode.window.showInformationMessage(vscode.l10n.t(
+                "Rust environment is ready. All required tools are already installed."
+            ));
             return;
         }
 
         const answer = await vscode.window.showWarningMessage(
-            "Install or update the Espressif Rust toolchains, esp-generate and espflash? This can take several minutes and downloads compiler/tool packages.",
+            vscode.l10n.t(
+                "Missing Rust components: {0}. Install only the missing components?",
+                missing.join(", ")
+            ),
             { modal: true },
-            "Install Rust Tools"
+            vscode.l10n.t("Install Missing")
         );
 
-        if (answer !== "Install Rust Tools") {
+        if (answer !== vscode.l10n.t("Install Missing")) {
             return;
         }
 
-        const steps: Array<{ command: string; args: string[]; label: string }> = [
-            {
-                command: process.platform === "win32" ? "cargo.exe" : "cargo",
-                args: ["install", "espup", "--locked"],
-                label: "Installing espup"
-            },
-            {
-                command: process.platform === "win32" ? "espup.exe" : "espup",
-                args: ["install"],
-                label: "Installing Xtensa and RISC-V toolchains"
-            },
-            {
-                command: process.platform === "win32" ? "rustup.exe" : "rustup",
-                args: ["target", "add", "--toolchain", "stable", "riscv32imc-unknown-none-elf"],
-                label: "Installing ESP32-C3 Rust target"
-            },
-            {
-                command: process.platform === "win32" ? "cargo.exe" : "cargo",
-                args: ["install", "esp-generate", "--locked"],
-                label: "Installing esp-generate"
-            },
-            {
-                command: process.platform === "win32" ? "cargo.exe" : "cargo",
-                args: ["install", "espflash", "--locked"],
-                label: "Installing espflash"
-            }
-        ];
+        const steps: Array<{ label: string; command: string; args: string[] }> = [];
+        if (!espupInstalled) {
+            steps.push({
+                label: vscode.l10n.t("Installing espup"),
+                command: paths.cargo,
+                args: ["install", "espup", "--locked"]
+            });
+        }
+        if (!xtensaInstalled) {
+            steps.push({
+                label: vscode.l10n.t("Installing ESP32-S3 Xtensa toolchain"),
+                command: process.platform === "win32" ? paths.espup : "espup",
+                args: ["install"]
+            });
+        }
+        if (!c3TargetInstalled && xtensaInstalled) {
+            steps.push({
+                label: vscode.l10n.t("Installing ESP32-C3 Rust target"),
+                command: paths.rustup,
+                args: ["target", "add", "--toolchain", "stable", "riscv32imc-unknown-none-elf"]
+            });
+        }
+        if (!generatorInstalled) {
+            steps.push({
+                label: vscode.l10n.t("Installing esp-generate"),
+                command: paths.cargo,
+                args: ["install", "esp-generate", "--locked"]
+            });
+        }
+        if (!espflashInstalled) {
+            steps.push({
+                label: vscode.l10n.t("Installing espflash"),
+                command: paths.cargo,
+                args: ["install", "espflash", "--locked"]
+            });
+        }
 
         const tokenSource = new vscode.CancellationTokenSource();
         try {
             await vscode.window.withProgress(
                 {
                     location: vscode.ProgressLocation.Notification,
-                    title: "ESP Native: Rust Toolchain Setup",
+                    title: vscode.l10n.t("ESP Native: Rust Toolchain Setup"),
                     cancellable: true
                 },
                 async (progress, token) => {
@@ -432,31 +527,60 @@ private getBuildJobs(): {
                         for (let index = 0; index < steps.length; index++) {
                             const step = steps[index];
                             if (tokenSource.token.isCancellationRequested) {
-                                throw new Error("Rust setup cancelled.");
+                                throw new Error(vscode.l10n.t("Rust setup was cancelled."));
                             }
 
                             progress.report({
                                 increment: 100 / steps.length,
                                 message: step.label
                             });
-                            this.output.appendLine(
-                                `\n[RUST SETUP] ${step.label}`
-                            );
+                            this.output.appendLine(`\n[RUST SETUP] ${step.label}`);
 
                             const result = await this.runner.run({
                                 command: step.command,
                                 args: step.args,
-                                cwd: process.env.USERPROFILE ?? process.cwd(),
-                                env: process.env,
+                                cwd,
+                                env,
                                 cancellationToken: tokenSource.token,
                                 maxOutputCharacters: 1_000_000,
                                 onOutput: (_stream, data) => this.output.append(data)
                             });
 
                             if (result.exitCode !== 0) {
-                                throw new Error(
-                                    `${step.label} failed with exit code ${result.exitCode}. See ESP Native output.`
-                                );
+                                throw new Error(vscode.l10n.t(
+                                    "{0} failed with exit code {1}. See Output: ESP Native.",
+                                    step.label,
+                                    result.exitCode
+                                ));
+                            }
+                        }
+
+                        if (!c3TargetInstalled) {
+                            const targetCheck = await this.rustCommand(
+                                paths.rustup,
+                                ["target", "list", "--installed", "--toolchain", "stable"],
+                                cwd,
+                                env
+                            );
+                            const targetReady = targetCheck?.stdout
+                                .split(/\r?\n/)
+                                .some(line => line.trim() === "riscv32imc-unknown-none-elf");
+
+                            if (!targetReady) {
+                                const targetResult = await this.runner.run({
+                                    command: paths.rustup,
+                                    args: ["target", "add", "--toolchain", "stable", "riscv32imc-unknown-none-elf"],
+                                    cwd,
+                                    env,
+                                    cancellationToken: tokenSource.token,
+                                    maxOutputCharacters: 500_000,
+                                    onOutput: (_stream, data) => this.output.append(data)
+                                });
+                                if (targetResult.exitCode !== 0) {
+                                    throw new Error(vscode.l10n.t(
+                                        "Installing the ESP32-C3 Rust target failed. See Output: ESP Native."
+                                    ));
+                                }
                             }
                         }
                     } finally {
@@ -469,11 +593,11 @@ private getBuildJobs(): {
         }
 
         const restart = await vscode.window.showInformationMessage(
-            "Rust toolchain setup completed. Restart VS Code so the new Xtensa toolchain environment is loaded.",
-            "Restart VS Code"
+            vscode.l10n.t("Missing Rust components have been installed. Reload VS Code to activate the toolchain environment."),
+            vscode.l10n.t("Reload Window")
         );
 
-        if (restart === "Restart VS Code") {
+        if (restart === vscode.l10n.t("Reload Window")) {
             await vscode.commands.executeCommand("workbench.action.reloadWindow");
         }
     }
