@@ -104,6 +104,12 @@ export class EspNativeViewProvider
                         icon: "chip"
                     },
                     {
+                        label: "Create New Project",
+                        kind: "action",
+                        icon: "file-plus",
+                        command: "espNative.createProject"
+                    },
+                    {
                         label: "Select Target",
                         kind: "action",
                         icon: "settings",
