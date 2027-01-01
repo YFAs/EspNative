@@ -161,6 +161,8 @@ export class ProjectCreationManager implements vscode.Disposable {
             }
 
             runtime = selectedRuntime.value;
+        }
+
         // ESP-IDF always uses FreeRTOS; no extra runtime prompt is needed.
 
         const name = await vscode.window.showInputBox({
