@@ -5,6 +5,7 @@ import { SerialManager } from "./serial/SerialManager";
 import { StatusBarManager } from "./statusbar/StatusBarManager";
 import { CommandManager } from "./commands/CommandManager";
 import { EspNativeViewProvider } from "./views/EspNativeViewProvider";
+import { WorkspaceViewProvider } from "./views/WorkspaceViewProvider";
 import { ComponentMarketplace } from "./component-manager/ComponentMarketplace";
 import { ComponentCommands } from "./component-manager/ComponentCommands";
 import { ComponentViewProvider } from "./views/ComponentViewProvider";
@@ -16,86 +17,57 @@ export function activate(context: vscode.ExtensionContext): void {
     const environment = new EnvironmentManager(runner);
     const serial = new SerialManager();
     const status = new StatusBarManager();
-
     const projectCreation = new ProjectCreationManager(runner, output);
-
     const commands = new CommandManager(
-        runner,
-        output,
-        environment,
-        serial,
-        status
+        runner, output, environment, serial, status
     );
-
-    const viewProvider = new EspNativeViewProvider(
-        environment,
-        serial
-    );
-
+    const viewProvider = new EspNativeViewProvider(environment, serial);
+    const workspaceProvider = new WorkspaceViewProvider();
     const componentMarketplace = new ComponentMarketplace();
-
-    const componentViewProvider = new ComponentViewProvider(
-        componentMarketplace
-    );
-
+    const componentViewProvider = new ComponentViewProvider(componentMarketplace);
     const componentCommands = new ComponentCommands(
         componentMarketplace,
         () => componentViewProvider.refresh(),
         output
     );
 
-    const treeView = vscode.window.createTreeView(
-        "espNative.sidebar",
-        {
-            treeDataProvider: viewProvider,
-            showCollapseAll: false
-        }
-    );
-
-    const componentTreeView = vscode.window.createTreeView(
-        "espNative.components",
-        {
-            treeDataProvider: componentViewProvider,
-            showCollapseAll: false
-        }
-    );
+    const treeView = vscode.window.createTreeView("espNative.sidebar", {
+        treeDataProvider: viewProvider,
+        showCollapseAll: false
+    });
+    const workspaceTreeView = vscode.window.createTreeView("espNative.workspace", {
+        treeDataProvider: workspaceProvider,
+        showCollapseAll: true
+    });
+    const componentTreeView = vscode.window.createTreeView("espNative.components", {
+        treeDataProvider: componentViewProvider,
+        showCollapseAll: false
+    });
 
     const openSettings = vscode.commands.registerCommand(
         "espNative.openSettings",
-        async () => {
-            await vscode.commands.executeCommand(
-                "workbench.action.openSettings",
-                "@ext:local.esp-native"
-            );
-        }
+        async () => vscode.commands.executeCommand(
+            "workbench.action.openSettings", "@ext:local.esp-native"
+        )
     );
-
     const refreshView = vscode.commands.registerCommand(
-        "espNative.refreshView",
-        () => viewProvider.refresh()
+        "espNative.refreshView", () => viewProvider.refresh()
+    );
+    const refreshWorkspace = vscode.commands.registerCommand(
+        "espNative.refreshWorkspace", () => workspaceProvider.refresh()
     );
 
     context.subscriptions.push(
-        output,
-        projectCreation,
-        commands,
-        componentCommands,
-        componentViewProvider,
-        componentTreeView,
-        serial,
-        status,
-        viewProvider,
-        treeView,
-        openSettings,
-        refreshView
+        output, projectCreation, commands, componentCommands,
+        componentViewProvider, componentTreeView, serial, status,
+        viewProvider, treeView, workspaceProvider, workspaceTreeView,
+        openSettings, refreshView, refreshWorkspace
     );
 
     const config = vscode.workspace.getConfiguration("espNative");
-
     status.setTarget(config.get<string>("target", "esp32s3"));
     status.setPort(config.get<string>("port", "") || undefined);
     status.setEnvironment(false);
-
     output.appendLine("ESP Native extension activated.");
 }
 
