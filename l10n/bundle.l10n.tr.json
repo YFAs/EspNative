@@ -178,7 +178,7 @@
   "Choose CMake dependency visibility": "CMake bağımlılık görünürlüğünü seçin",
   "Installed component has an invalid installation path.": "Yüklü bileşenin yükleme yolu geçersiz.",
   "{0} is already listed in main/CMakeLists.txt.": "{0}, main/CMakeLists.txt dosyasında zaten listelenmiş.",
-  "Add {0} to {1} in {2}?\\n\\nThe file will be updated atomically. Existing CMake content will be preserved.": "{0}, {2} dosyasındaki {1} bölümüne eklensin mi?\\n\\nDosya atomik olarak güncellenecek ve mevcut CMake içeriği korunacak.",
+  "Add {0} to {1} in {2}?\n\nThe file will be updated atomically. Existing CMake content will be preserved.": "{0}, {2} dosyasındaki {1} bölümüne eklensin mi?\n\nDosya atomik olarak güncellenecek ve mevcut CMake içeriği korunacak.",
   "Apply CMake Change": "CMake Değişikliğini Uygula",
   "{0} added to the application.": "{0} uygulamaya eklendi.",
   "Update ESP Native Components": "ESP Native Bileşenlerini Güncelle",
@@ -189,7 +189,7 @@
   "Updating {0}": "{0} güncelleniyor",
   "{0} updated successfully.": "{0} başarıyla güncellendi.",
   "All installed components are up to date.": "Yüklü tüm bileşenler güncel.",
-  "Update {0} component(s)?\\n\\n{1}\\n\\nEvery component is checked for local modifications before replacement.": "{0} bileşen güncellensin mi?\\n\\n{1}\\n\\nDeğiştirme öncesinde her bileşende yerel değişiklik kontrol edilir.",
+  "Update {0} component(s)?\n\n{1}\n\nEvery component is checked for local modifications before replacement.": "{0} bileşen güncellensin mi?\n\n{1}\n\nDeğiştirme öncesinde her bileşende yerel değişiklik kontrol edilir.",
   "Update All": "Tümünü Güncelle",
   "Updating ESP Native components": "ESP Native bileşenleri güncelleniyor",
   "All component updates completed.": "Tüm bileşen güncellemeleri tamamlandı.",
@@ -199,12 +199,12 @@
   "Rollback to {0}": "{0} sürümüne geri dön",
   "Rollback Component": "Bileşen Sürümünü Geri Al",
   "Select a component": "Bir bileşen seçin",
-  "Rollback {0} from {1} to {2}?\\n\\nThe currently installed version will be replaced.": "{0} bileşeni {1} sürümünden {2} sürümüne geri alınsın mı?\\n\\nŞu anki sürüm değiştirilecek.",
+  "Rollback {0} from {1} to {2}?\n\nThe currently installed version will be replaced.": "{0} bileşeni {1} sürümünden {2} sürümüne geri alınsın mı?\n\nŞu anki sürüm değiştirilecek.",
   "Rolling back {0}": "{0} sürümüne geri dönülüyor",
   "{0} rolled back to {1}.": "{0}, {1} sürümüne geri alındı.",
   "No ESP Native components are installed.": "Hiç ESP Native bileşeni yüklü değil.",
   "Uninstall ESP Native Component": "ESP Native Bileşenini Kaldır",
-  "Uninstall {0} {1}?\\n\\nOnly unchanged, hash-verified package files will be removed. If another installed component depends on it, removal is refused.": "{0} {1} kaldırılsın mı?\\n\\nYalnızca değiştirilmemiş ve hash doğrulaması geçmiş paket dosyaları silinir. Başka bir yüklü bileşen buna bağlıysa kaldırma reddedilir.",
+  "Uninstall {0} {1}?\n\nOnly unchanged, hash-verified package files will be removed. If another installed component depends on it, removal is refused.": "{0} {1} kaldırılsın mı?\n\nYalnızca değiştirilmemiş ve hash doğrulaması geçmiş paket dosyaları silinir. Başka bir yüklü bileşen buna bağlıysa kaldırma reddedilir.",
   "{0} uninstalled.": "{0} kaldırıldı.",
-  "Update {0} from {1} to {2}?\\n\\nLocally modified, missing or extra files will prevent the update. The previous version will be saved for rollback.": "{0} bileşeni {1} sürümünden {2} sürümüne güncellensin mi?\\n\\nYerel olarak değiştirilmiş, eksik veya fazla dosyalar güncellemeyi engeller. Önceki sürüm geri alma için saklanır."
+  "Update {0} from {1} to {2}?\n\nLocally modified, missing or extra files will prevent the update. The previous version will be saved for rollback.": "{0} bileşeni {1} sürümünden {2} sürümüne güncellensin mi?\n\nYerel olarak değiştirilmiş, eksik veya fazla dosyalar güncellemeyi engeller. Önceki sürüm geri alma için saklanır."
 }
