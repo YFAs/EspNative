@@ -1,72 +1,81 @@
 # Directory structure and storage
 
-ESP Native separates the extension's installation, ESP-IDF source checkout, ESP-IDF tools, Python environment, firmware workspace, and generated build directory. Keeping these paths separate makes upgrades, troubleshooting, and cleanup easier.
+ESP Native keeps framework installations, toolchains, projects, and generated outputs in separate locations. The example below follows a Windows layout; users may choose different paths.
 
-## Recommended conceptual layout
+## Example layout
 
-```text
-C:\ESP32\
-├── SDK\
-│   └── esp-idf\                 # ESP-IDF 6.1.1 checkout
-├── TOOLCHAIN\                   # ESP-IDF-managed compiler/build tools
-│   ├── tools\
+~~~text
+C:/ESP32/
+├── SDK/
+│   └── esp-idf/                     # ESP-IDF 6.1.1 checkout
+├── TOOLCHAIN/                       # ESP-IDF-managed tools
+│   ├── tools/
 │   └── espidf.constraints.v6.1.txt
-├── PYTHON\
-│   └── idf6.1.1_py3.15\         # ESP-IDF virtual environment
-├── TOOLS\
-│   └── esp-native\              # VS Code extension source
-└── PROJECTS\
-    └── MyEspProject\            # Firmware workspace
-        ├── CMakeLists.txt
-        ├── main\
-        ├── components\
-        ├── sdkconfig
-        └── .esp-native\
-            └── build\           # Generated build files
-```
+├── PYTHON/
+│   └── idf6.1.1_py3.15/             # ESP-IDF Python environment
+├── TOOLS/
+│   └── esp-native/                  # Extension source
+└── PROJECTS/
+    ├── IdFProject/
+    │   ├── CMakeLists.txt
+    │   ├── main/
+    │   ├── components/
+    │   ├── .esp-native/
+    │   │   ├── project.json
+    │   │   └── build/
+    │   └── sdkconfig
+    └── RustProject/
+        ├── Cargo.toml
+        ├── src/
+        ├── .esp-native/
+        │   └── project.json
+        ├── .vscode/
+        │   └── settings.json
+        └── target/
+~~~
 
-This is an example layout, not a requirement that every user use `C:\ESP32`.
+This is a conceptual example. Cargo may use a different target directory when a project or environment configures one.
 
-## Path roles
+## ESP-IDF checkout
 
-### ESP-IDF checkout (`idfPath`)
+The idfPath setting points to the ESP-IDF repository root. It contains tools/idf.py, tools/idf_tools.py, framework components, CMake scripts, and version metadata.
 
-Contains the framework repository, `tools\idf.py`, `tools\idf_tools.py`, component sources, CMake scripts, and version metadata. This is framework source, not the user's application workspace.
+## ESP-IDF tools root
 
-### Tools root (`toolsPath`)
+toolsPath points to the persistent directory used for compiler toolchains, CMake, Ninja, helper executables, and the constraints file. It is not the firmware workspace.
 
-Contains compiler toolchains, CMake, Ninja, ESP-IDF helper tools, and the version-specific constraints file. The environment manager discovers tool directories beneath this root.
+## ESP-IDF Python environment
 
-### Python virtual environment (`pythonEnvPath`)
+pythonEnvPath is the directory containing the ESP-IDF-specific Python virtual environment. On Windows, its interpreter is normally under Scripts/python.exe. pythonPath is different: it identifies the base Python executable used during provisioning.
 
-Contains the Python packages required by the selected ESP-IDF version. It is not the user's base Python installation.
+## Rust toolchains
 
-### Extension source (`esp-native`)
+Rust tools are normally installed below the user's Cargo and rustup home directories:
+- %USERPROFILE%/.cargo/bin
+- %USERPROFILE%/.rustup/toolchains
 
-Contains TypeScript extension code, `package.json`, `tsconfig.json`, resources, and generated extension output such as `out` when compiled.
+Rust toolchains are shared user-level tools, not project source files. ESP Native does not copy compiler executables into each project.
 
-### Firmware workspace
+## Firmware workspace
 
-Contains the user's project sources, component definitions, configuration, and project metadata. Open this directory as the VS Code workspace root.
+The workspace holds source code, component definitions, Cargo files or CMake files, configuration, and ESP Native metadata. Open the project root as the VS Code workspace.
 
-### Build directory (`buildDirectory`)
+## Project metadata
 
-Contains generated CMake/Ninja files, object files, libraries, ELF/BIN outputs, bootloader and partition-table artifacts, and build logs. The default is `.esp-native/build` relative to the firmware workspace.
+.esp-native/project.json records the framework, target, runtime, and schema version. Framework-aware commands use this metadata to select the Rust backend when framework is esphal.
 
-## Workspace boundary
+## Generated output
 
-The path resolver canonicalizes the workspace root and requested build directory, computes the relative path, and rejects a path that escapes the workspace. This is a guard against accidental or malicious parent-directory traversal through the build-directory setting.
+For ESP-IDF, the default build directory is .esp-native/build, relative to the project root. It stores CMake/Ninja metadata, objects, libraries, ELF/BIN images, bootloader and partition-table outputs, and generated logs.
 
-Use a workspace-relative path such as `.esp-native/build`. Do not attempt to use `..` segments to point the build directory outside the workspace.
+For ESP-HAL, Cargo stores generated objects and final artifacts under its target directory unless the project config overrides it.
+
+Do not place handwritten source, keys, certificates, credentials, or irreplaceable project files inside generated output folders.
 
 ## Persistent storage and caching
 
-Build files are persistent disk files. Use an SSD when available because C/C++ builds perform many metadata and small-file operations. Windows may keep recently used file data in its system-managed cache. This is automatic OS behavior; ESP Native does not move the build tree into RAM or manage cache residency.
+Build data remains on disk. Prefer an SSD-backed filesystem for build directories with many small-file operations. Windows may cache recently accessed data automatically; ESP Native does not manage or guarantee cache residency.
 
-## Do not mix generated and authored files
+## Source control
 
-Never place hand-authored source code, keys, certificates, or irreplaceable project files inside the build directory. Clean Build delegates cleanup to ESP-IDF and is intended for generated outputs.
-
-## Backups and source control
-
-Keep source code and important configuration under version control. Generated build output is normally excluded from source control. Review `.gitignore` or the equivalent for the actual repository rather than relying on an assumed ignore file.
+Keep source code and important project configuration under version control. Generated build directories and local machine-specific paths are normally excluded. Review the actual project .gitignore before committing.

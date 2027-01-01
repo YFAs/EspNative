@@ -1,90 +1,75 @@
 # System requirements
 
-This page lists the tools and host configuration required by the documented ESP Native workflow.
+ESP Native supports two project backends. Check the requirements for the framework you intend to use; installing both toolchains is not required for every project.
 
-## Host computer
+## Host and editor
 
-The primary and best-documented host is Windows 10 or Windows 11, using a local VS Code workspace. The extension invokes local executables and accesses the project's filesystem and serial devices.
+The primary documented host is Windows 10 or Windows 11, 64-bit, with a local VS Code workspace.
 
-A practical development computer should have:
+Required:
+- Visual Studio Code with the extension engine requirement ^1.95.0 or newer compatible version.
+- A writable local project directory.
+- Enough SSD/free disk space for the selected SDK, compiler toolchain, dependencies, and generated build files.
+- A data-capable USB cable and the correct board USB/UART driver for flashing and serial monitoring.
 
-- A supported 64-bit Windows installation.
-- Visual Studio Code meeting the extension engine requirement `^1.95.0`.
-- A local project directory on a writable filesystem.
-- Enough free disk space for ESP-IDF, compiler toolchains, Python packages, and generated build artifacts.
-- A USB data cable and the correct USB-to-UART or native USB connection for the development board.
+Windows is the best-documented platform. Other operating systems should be treated as unverified unless tested with the required toolchain and serial drivers.
 
-ESP Native's build scheduler observes logical CPU count and available-memory information and calculates a job count. It does not require a fixed CPU or RAM specification. Larger projects and high parallelism require more memory and disk capacity.
+## Common supported chips
 
-## ESP-IDF baseline
+| Chip | ESP-IDF target | ESP-HAL target |
+|---|---|---|
+| ESP32-S3 | esp32s3 | xtensa-esp32s3-none-elf |
+| ESP32-C3 | esp32c3 | riscv32imc-unknown-none-elf |
 
-The current ESP-IDF manager validates **ESP-IDF 6.1.1**. It reads the version from:
+The target list is intentionally limited. Board-level flash, PSRAM, GPIO, USB, and peripheral capabilities must be verified against the exact board/module documentation.
 
-```text
-<IDF_PATH>\tools\cmake\version.cmake
-```
+## ESP-IDF requirements
 
-The manager checks the major, minor, and patch values and rejects a version other than `6.1.1`. Do not assume a different ESP-IDF version is supported merely because `idf.py` exists on disk.
+- ESP-IDF checkout: exactly version 6.1.1 is accepted by the current IDF manager.
+- Base Python executable: selected through espNative.pythonPath or automatic discovery.
+- ESP-IDF Python virtual environment: directory configured through espNative.pythonEnvPath.
+- ESP-IDF tools root: configured through espNative.toolsPath.
+- Version-specific constraints file: <toolsPath>/espidf.constraints.v6.1.txt.
+- Toolchain packages for ESP32-S3 and/or ESP32-C3, CMake, and Ninja.
 
-Use a complete ESP-IDF checkout that includes at least the expected tools metadata and scripts, including `tools\idf_tools.py`, `tools\tools.json`, and the version metadata.
+The current development environment uses Python 3.15.x. Use a Python version compatible with the selected ESP-IDF 6.1.1 constraints file; a Python executable running successfully by itself does not prove that the IDF Python dependencies are installed.
 
-## Python
+The setup workflow can request Xtensa and RISC-V compiler packages, CMake, Ninja, ESP-IDF ROM files, and helper tools. When automatic installation is disabled, the required tools must already be available under the configured tools root.
 
-The environment setup uses a base Python executable to create or provision the ESP-IDF-specific virtual environment. It then uses the Python interpreter inside that virtual environment for ESP-IDF operations.
+## Rust ESP-HAL requirements
 
-The active development setup uses Python 3.15.x. Compatibility is governed by the selected ESP-IDF release and its requirements/constraints files. A successful Python interpreter installation by itself does not prove that all ESP-IDF dependencies are installed.
+- Rust installed using rustup.
+- Cargo available in the Rust installation.
+- ESP32-S3: Espressif Rust toolchain installed through espup, including the Xtensa compiler.
+- ESP32-C3: stable Rust toolchain with the riscv32imc-unknown-none-elf target.
+- esp-generate for starter-project generation.
+- espflash for programming and serial monitoring.
 
-Required paths:
+Install rustup before running **ESP Native: Check / Install Rust Tools**. ESP Native checks for missing components and offers to install only those components. It does not install rustup itself.
 
-- Base Python executable: configured through `espNative.pythonPath`, or discovered by the extension if the setting is empty and its discovery logic finds a suitable interpreter.
-- ESP-IDF virtual-environment directory: configured through `espNative.pythonEnvPath`.
-- ESP-IDF constraints file: `<toolsPath>\espidf.constraints.v6.1.txt`.
-
-## Toolchain and build tools
-
-The setup workflow can install tools for the two documented targets. The tool set includes:
-
-| Tool | Purpose |
-|---|---|
-| `xtensa-esp-elf` | Compiler toolchain used by ESP32-S3 |
-| `riscv32-esp-elf` | Compiler toolchain used by ESP32-C3 |
-| CMake | Configure and generate the build system |
-| Ninja | Execute build actions |
-| `esp-rom-elfs` | ESP-IDF ROM symbol files used by relevant tooling |
-| `idf-exe` | ESP-IDF helper executable package |
-
-When `espNative.installTools` is enabled, the current setup routine requests the above tool packages for `esp32s3` and `esp32c3`. If it is disabled, the user must ensure the required tools already exist under the configured tools directory.
-
-## Supported chip targets
-
-The current target selector exposes:
-
-- `esp32s3`
-- `esp32c3`
-
-Do not infer support for other ESP32 variants. Different chips have different peripherals, memory capabilities, instruction sets, and driver support.
+The Rust workflow does not require the ESP-IDF Python environment.
 
 ## Serial connection
 
-To flash and monitor a board, Windows must expose its USB/UART interface as a serial port, for example `COM4`. The selected port must not be exclusively held by another serial application.
+Windows normally exposes the board's USB/UART interface as a COM port such as COM3 or COM4. The selected port must belong to the intended device and must not be held by another monitor or flashing utility.
 
-The documented default monitor baud rate is `115200`. The rate can be changed through `espNative.baudRate`.
+The default monitor baud rate is 115200. The value can be changed through espNative.baudRate.
 
-## Project requirements
+## Project root
 
-The opened workspace must be the root folder of an ESP-IDF project, not an arbitrary source subfolder. A minimal project typically contains a root `CMakeLists.txt` and a `main` component directory.
+Open the project root in VS Code. An ESP-IDF project normally contains a root CMakeLists.txt. An ESP-HAL project contains Cargo.toml and ESP Native metadata under .esp-native/project.json.
 
-The current command manager uses the first VS Code workspace folder. Multi-root workspace behavior should therefore be treated as limited; open the intended firmware project as the primary workspace folder.
+The command manager uses the first VS Code workspace folder as the active project root. For predictable behavior, open one firmware project as the primary workspace folder.
 
-## Network requirements during setup
+## Network access
 
-Initial environment setup may download Python packages and Espressif tool packages. The current implementation validates approved HTTPS download endpoints for Espressif resources. A network connection and appropriate proxy/firewall access may be required during initial installation. Normal local build operations use the already installed toolchain and project files.
+Initial SDK setup, Rust tool installation, generator installation, Cargo dependency resolution, or Marketplace operations may require network access. Build and monitor operations can usually run offline after all required tools and dependencies are present.
 
 ## Not required by the core workflow
 
 - Arduino framework.
-- A RAM disk or virtual drive.
+- RAM disk, virtual drive, or custom in-memory build filesystem.
 - OpenOCD for the documented build/flash/monitor workflow.
-- Unity test framework for the documented default project workflow.
+- ESP-IDF Unity test framework for the documented starter workflow.
 
-These statements describe the current documented core workflow, not every optional facility that ESP-IDF could support independently.
+These are statements about ESP Native's current core workflow, not limitations of the wider ESP-IDF ecosystem.

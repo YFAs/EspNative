@@ -1,46 +1,54 @@
 # Environment management architecture
 
-Environment setup is divided into focused managers so the extension can validate framework files, create a Python environment, install and discover tools, export environment variables, and run diagnostics without mixing every responsibility into the command manager.
+ESP Native maintains separate environment responsibilities for ESP-IDF and ESP-HAL. The two toolchains must not be conflated.
 
-## EnvironmentManager
+## ESP-IDF environment
 
-The environment manager coordinates setup and stores the resulting ready state. The command manager uses that state as a prerequisite for build, flash, and monitor operations.
+EnvironmentManager coordinates:
+- EspIdfManager for checkout validation, version checks, tool discovery, and environment export;
+- PythonManager for base-interpreter selection and Python virtual-environment provisioning;
+- DoctorManager for IDF environment checks.
 
-The exported state includes the validated ESP-IDF information, resolved tool/Python paths, and environment variables required by IDF commands.
+The current IDF manager validates version 6.1.1, resolves the configured checkout and tools paths, validates the version-specific constraints file, provisions the dedicated Python environment through ESP-IDF's installer script, optionally installs IDF tool packages, and assembles environment variables for subsequent IDF commands.
 
-## EspIdfManager
+## ESP-IDF Python handling
 
-The IDF manager:
+pythonPath refers to the base Python executable. pythonEnvPath refers to the dedicated virtual-environment directory. Routine IDF commands use the interpreter inside that virtual environment.
 
-1. Resolves the configured ESP-IDF directory.
-2. Checks for key IDF scripts and metadata.
-3. Reads `IDF_VERSION_MAJOR`, `IDF_VERSION_MINOR`, and `IDF_VERSION_PATCH` from `tools/cmake/version.cmake`.
-4. Requires the version `6.1.1` in the recorded implementation.
-5. Resolves the constraints file under the tools root.
-6. Uses `idf_tools.py` to provision the Python environment and install requested tool packages.
-7. Locates executable directories beneath the tools root.
-8. Assembles an export environment containing ESP-IDF and toolchain paths.
+Do not use the base interpreter as a substitute for the provisioned IDF environment when launching IDF operations.
 
-## PythonManager
+## ESP-HAL Rust environment
 
-PythonManager is responsible for locating or validating the base interpreter used during setup, according to the currently implemented discovery and validation logic. The environment's dedicated virtual-environment interpreter is used for subsequent IDF operations.
+Rust tools are managed separately from EnvironmentManager. CommandManager's Rust setup command checks the user-level rustup/Cargo installation and the required ESP-specific tools.
 
-Do not confuse the base Python path with the virtual-environment directory or its `python.exe` executable.
+The current checks include:
+- rustup and Cargo;
+- espup;
+- ESP32-S3 Espressif Rust toolchain and Xtensa compiler;
+- ESP32-C3 RISC-V target on stable;
+- esp-generate;
+- espflash.
 
-## DoctorManager
+The tool setup requires rustup/Cargo to be installed first. When every required item is already present, no installation is run. When items are missing, the user is prompted before installation and only missing components are scheduled.
 
-DoctorManager runs health checks and returns a timestamped report with individual check outcomes. The command manager displays this report in the ESP Native Output channel.
+ESP-HAL builds do not require IDF_PATH, the IDF Python environment, or the ESP-IDF tools root.
 
-The exact check list is implementation-dependent. When adding a check, document what it validates, whether it is required, how failure should be corrected, and whether it is specific to one target or all targets.
+## Rust project environment
+
+RustProjectManager reads .esp-native/project.json and derives the Rust target triple and toolchain from the stored target. It also configures rust-analyzer target, targetDir, and RUSTUP_TOOLCHAIN settings in the project .vscode/settings.json, preserving valid existing settings.
+
+## Doctor routing
+
+Doctor checks the active backend:
+- ESP-IDF: Python interpreter/dependencies and IDF toolchain/build executables.
+- ESP-HAL: selected Rust compiler, Cargo, esp-generate, and espflash.
+
+The exact check details are implementation-dependent and should be kept in sync with source changes.
 
 ## Change management
 
-When the ESP-IDF baseline changes, review all of the following together:
+When changing ESP-IDF support, review IDF version parsing, installer arguments, constraints, Python requirements, compiler paths, environment variables, and Doctor checks.
 
-- Version parsing and exact-version validation.
-- The IDF tools installer command and feature list.
-- Python version and package constraints.
-- Compiler tool package names.
-- Environment variable construction.
-- Doctor checks.
-- Documentation and AI project-generation rules.
+When changing ESP-HAL support, review rustup/espup installation checks, target triples, toolchain selection, generator and flash tool versions, Rust Analyzer settings, and Cargo output resolution.
+
+Update the corresponding user guides and troubleshooting pages whenever either backend changes.

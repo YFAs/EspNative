@@ -1,49 +1,40 @@
 # Changelog
 
-## Unreleased
+## Unreleased — documentation refresh (2027-01-01)
 
-- Added category-filtered and searchable Component Marketplace browsing.
-- Added dependency planning for Marketplace package dependencies, including version constraints, target checks, cycle detection, and reverse-order rollback on failed installation.
+- Reworked the top-level README to describe both ESP-IDF and Rust ESP-HAL workflows.
+- Added dedicated guides for project creation, Rust ESP-HAL, and the Workspace file explorer.
+- Updated command names, settings, framework routing, CLI examples, and build-policy descriptions against the current package metadata and TypeScript implementation.
+- Added Rust-specific troubleshooting and AI project-generation guidance.
+- Clarified that the Component Marketplace manages ESP-IDF components, not Cargo crates.
+- Removed obsolete documentation assumptions that treated ESP Native as an ESP-IDF-only extension.
+
+## 2026-12-27 — Component Marketplace and documentation baseline
+
+- Added searchable, category-based Component Marketplace browsing.
+- Added dependency planning with version constraints, target checks, cycle detection, and reverse-order cleanup after failed installation.
 - Added per-file SHA-256 tracking and guarded update/uninstall operations.
-- Added migration of legacy component lock entries after source-commit manifest and Git blob verification.
+- Added migration of legacy lock entries after source-commit manifest and Git blob verification.
 - Added previewed REQUIRES / PRIV_REQUIRES integration for main/CMakeLists.txt.
-- Added component update checks, sequential update-all, five-version history, and rollback to pinned historical commits.
-- Expanded the Components TreeView with install, update, rollback, application integration, and uninstall actions.
+- Added update checks, sequential update-all, saved version history, and rollback to pinned commits.
+- Expanded the Components TreeView with installation, application integration, update, rollback, and uninstall actions.
 
-This file records notable documentation and implementation milestones known for the ESP Native 0.1.0 baseline. It is not a substitute for Git tags or a release artifact.
+## 2026-12-27 — Build documentation
 
-## 2026-12-27 — Documentation package 1.0
-
-- Added a complete Turkish documentation set for setup, user workflows, configuration, architecture, security, troubleshooting, and AI-assisted project generation.
-- Documented the three build policies: Automatic, Manual, and Turbo.
-- Documented the SSD/normal-filesystem build-storage decision and Windows-managed file caching.
-- Added an AI prompt, coding rules, a project-contract template, task template, and example requests.
-- Recorded a Turbo build observation from an ESP32-S3 project: 20 selected jobs; a no-change incremental build completed in 407 ms; a changed-source build with nine Ninja steps completed in 7.14 seconds. These are machine-specific observations, not universal benchmarks.
+- Documented Automatic, Manual, and Turbo build parallelism.
+- Documented the SSD/normal-filesystem storage policy and Windows-managed file caching.
+- Recorded a Turbo build observation from one ESP32-S3 development computer. The observation is machine-specific and is not a general performance guarantee.
 
 ## 2026-12-26 — Build storage direction
 
-- The build-storage design was settled on normal filesystem storage, preferably SSD/NTFS on the primary Windows setup.
-- RAM-disk and additional virtual-drive approaches were dropped.
-- The Windows operating system remains responsible for its normal file-cache behavior.
+- Settled on normal persistent filesystem storage, preferably SSD-backed.
+- Dropped the RAM-disk and additional virtual-drive approaches.
+- Left normal file-cache behavior to Windows.
 
-## 2026-12-27 — Turbo build policy
+## 0.1.0 — Initial extension baseline
 
-- Added a Turbo build policy alongside Automatic and Manual.
-- The recorded Turbo test selected 20 parallel jobs on a 20-logical-processor machine.
-- Manual job count remains a user-controlled setting from 1 through 64; Turbo does not silently change the Manual setting.
-
-## 0.1.0 — Initial documented extension baseline
-
-The following commands and settings are represented in the 0.1.0 project records:
-
-- Environment setup and Doctor diagnostics.
-- ESP32-S3 / ESP32-C3 target selection.
-- Serial-port selection, flash, and monitor.
-- Build, Build–Flash–Monitor, and Clean Build.
-- VS Code Activity Bar TreeView interface.
-- ESP-IDF 6.1.1 validation and Python/toolchain environment preparation.
-- CMake/Ninja build integration.
+The initial documented extension baseline included the native Activity Bar workflow, ESP-IDF 6.1.1 environment validation, ESP32-S3 / ESP32-C3 selection, serial-port selection, build, flash, monitor, clean, and Doctor operations.
 
 ## Changelog maintenance
 
-Add a new dated section whenever a user-visible behavior, setting, supported target, security boundary, or documented installation requirement changes. Do not describe a planned feature as released functionality.
+Record user-visible behavior, settings, supported targets, security boundaries, and installation requirements when they change. A planned feature must not be described as implemented. A historical test result must not be presented as a current benchmark.

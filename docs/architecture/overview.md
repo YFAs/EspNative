@@ -1,100 +1,132 @@
 # Architecture overview
 
-ESP Native is a TypeScript Visual Studio Code extension that orchestrates ESP-IDF tooling. It is not a replacement build system. Its architecture separates VS Code integration, command orchestration, process execution, environment preparation, serial-device handling, build scheduling/storage, and view/status presentation.
+ESP Native is a TypeScript Visual Studio Code extension that coordinates two firmware backends: ESP-IDF (C/C++) and ESP-HAL (Rust). It keeps the editor UI, project metadata, command orchestration, process execution, environment management, build scheduling, and serial workflow in separate modules.
 
-## High-level components
+## High-level architecture
 
-```text
+~~~text
 VS Code API
-   │
-   ├── Activity Bar / TreeView
-   │       └── EspNativeViewProvider
-   │
-   ├── Command Palette commands
-   │       └── CommandManager
-   │              ├── EnvironmentManager
-   │              │      ├── EspIdfManager
-   │              │      ├── PythonManager
-   │              │      └── DoctorManager
-   │              ├── ProcessRunner
-   │              ├── SerialManager
-   │              │      ├── WindowsSerialDiscovery
-   │              │      └── MonitorTerminal
-   │              ├── BuildManager / BuildScheduler
-   │              └── BuildStorageManager
-   │
-   └── StatusBarManager
-```
+│
+├── Activity Bar / TreeViews
+│   ├── EspNativeViewProvider
+│   ├── WorkspaceViewProvider
+│   └── ComponentViewProvider
+│
+├── Project creation
+│   └── ProjectCreationManager
+│       ├── ESP-IDF project provider logic
+│       └── ESP-HAL / esp-generate logic
+│
+├── Command orchestration
+│   └── CommandManager
+│       ├── EnvironmentManager (ESP-IDF)
+│       ├── RustProjectManager (ESP-HAL)
+│       ├── BuildManager / AdaptiveBuildScheduler
+│       ├── BuildStorageManager
+│       └── SerialManager
+│
+├── Component Marketplace
+│   ├── ComponentMarketplace
+│   └── ComponentCommands
+│
+└── Shared services
+    ├── ProcessRunner
+    ├── SecurityValidator
+    ├── StatusBarManager
+    └── Localization helper
+~~~
 
-The diagram shows conceptual responsibilities. The exact constructor graph can change; consult `src/extension.ts` for the current composition root.
+The diagram is conceptual. Consult src/extension.ts for the current object construction and dependency wiring.
 
 ## Composition root
 
-`src/extension.ts` creates the output channel and the main managers, registers the ESP Native TreeView, registers settings and refresh commands, adds disposables to the extension context, initializes status from the current workspace configuration, and logs activation.
+src/extension.ts creates the output channel and shared services, constructs the project, command, component, workspace, and view managers, registers the TreeViews, and places their disposables into the extension context.
 
-This keeps construction and dependency wiring separate from individual command implementations.
+The extension currently provides three views in the Activity Bar container: ESP Native, Workspace, and Components.
+
+## Project metadata and backend routing
+
+The project wizard and CLI write .esp-native/project.json with:
+- schemaVersion;
+- framework (espidf or esphal);
+- target (esp32s3 or esp32c3);
+- runtime (freertos, bare-metal, or embassy).
+
+The command manager asks RustProjectManager whether the active workspace is an ESP-HAL project. If so, build/flash/monitor/clean/Doctor route to the Rust backend. Other workspaces follow the ESP-IDF path.
+
+This routing prevents Cargo from being used for ESP-IDF projects and prevents idf.py from being used for ESP-HAL projects.
 
 ## Command layer
 
-`CommandManager` is the user-workflow coordinator. It registers commands, reads workspace settings, checks whether the ESP-IDF environment is ready, selects a target and serial port, resolves the build directory, and invokes the lower-level services.
+CommandManager registers the user-facing commands, reads VS Code workspace configuration, selects target and serial port values, resolves the IDF build directory, manages progress/status, and delegates to framework services.
 
-A command callback catches exceptions, writes an `[ERROR]` message to the ESP Native Output channel, and shows a VS Code error notification.
+ProjectCreationManager owns the interactive project wizard. The companion CLI in src/cli.ts provides non-GUI project creation with equivalent framework, target, runtime, name, and output parameters.
 
-## Environment layer
+## ESP-IDF environment layer
 
-`EnvironmentManager` combines IDF validation, Python environment provisioning, tool installation/discovery, and diagnostics. The IDF manager validates the expected 6.1.1 checkout and uses ESP-IDF's own installer script. The Doctor manager reports environment checks.
+EnvironmentManager coordinates EspIdfManager, PythonManager, and DoctorManager. It validates the ESP-IDF 6.1.1 checkout, prepares the Python environment, optionally installs IDF tools, builds environment variables, and reports diagnostics.
 
-## Process layer
+ESP-IDF operations require the ready environment state. The Rust backend does not depend on this Python environment.
 
-`ProcessRunner` starts external executables through Node's child-process `spawn` API. It passes an explicit argument array, uses `shell: false`, forwards stdout/stderr, caps captured output, and supports cancellation tokens.
+## Rust backend
 
-The serial monitor is long-lived and has its own lifecycle handling because it must remain active while the user reads device output.
+RustProjectManager reads and validates project metadata, configures Rust Analyzer workspace settings for ESP-HAL, selects the target-specific Rust toolchain environment, invokes Cargo release builds, resolves a single binary ELF through Cargo metadata, flashes with espflash, and starts an external espflash monitor terminal.
+
+The Rust tool installation command lives in CommandManager. It requires rustup/Cargo to exist first and checks installed components before offering to install missing tools.
 
 ## Build layer
 
-The build subsystem determines the build directory, selects the parallelism mode, observes CPU and memory, and chooses a direct Ninja path when the existing build tree is compatible. ESP-IDF's `idf.py` remains the fallback and the framework authority for project operations.
+AdaptiveBuildScheduler calculates Automatic and Turbo job counts from CPU and memory observations. Manual mode uses the configured job count. The job count is applied to direct Ninja builds and Cargo release builds.
 
-Build output is kept on persistent storage. Windows manages its own file cache; the extension does not implement a RAM drive or pin files in memory.
+For ESP-IDF, BuildManager uses a compatible generated Ninja build tree directly where possible and otherwise falls back to idf.py. For ESP-HAL, RustProjectManager runs Cargo.
+
+Generated build data remains on persistent filesystem storage. Windows manages its own file cache; ESP Native does not create a RAM disk.
 
 ## Serial layer
 
-The serial manager discovers Windows serial ports, maintains the selected port, performs preparation before flashing, and creates/controls the monitor terminal. Port syntax is validated before it is passed to flash and monitor operations.
+SerialManager provides port discovery, selection, validation boundary coordination, and the ESP-IDF monitor lifecycle. ESP-HAL monitoring is handled separately by RustProjectManager through an external VS Code terminal running espflash monitor.
+
+## Component Marketplace
+
+ComponentMarketplace and ComponentCommands manage ESP-IDF component packages using the repository registry and project lock file. This system does not manage Cargo crates.
 
 ## Security layer
 
-`SecurityValidator` contains input checks for supported targets, serial-port names, workspace-contained paths, and approved HTTPS endpoints. These controls reduce malformed input and shell/path risks but do not create a kernel-level process sandbox.
+ProcessRunner uses explicit executable/argument separation and shell:false, streams output, bounds captured output, and supports cancellation. SecurityValidator checks selected targets, serial-port syntax, workspace build paths, and approved download URLs.
 
-See [Security model](../security/security-model.md).
+These protections do not create a security sandbox. Tool processes run with the current user's OS permissions.
 
-## Data flow for a build
+## Framework data flows
 
-1. The user invokes Build.
-2. The command manager requires an open workspace and ready environment.
-3. The selected target is validated.
-4. The build directory is resolved within the workspace boundary.
-5. The build manager/scheduler selects a concurrency policy and job count.
-6. The build path uses Ninja directly when its generated build files are suitable, otherwise it uses `idf.py`.
-7. Output is streamed to the ESP Native Output channel.
-8. The result and duration are recorded and reported.
+### ESP-IDF build
 
-## Data flow for flashing
+1. The user runs Build Firmware.
+2. The command manager checks ESP-IDF environment readiness.
+3. The selected target and workspace-contained build directory are resolved.
+4. The scheduler chooses a job count.
+5. The extension uses direct Ninja when the build tree is compatible; otherwise it invokes idf.py.
+6. Output is streamed to the ESP Native Output channel.
 
-1. The command reads the selected serial port or configured fallback.
-2. The port name is validated.
-3. Serial preparation runs.
-4. ESP-IDF `idf.py` receives the `-p <port> flash` action and selected target/build directory.
-5. A successful process exit produces a success notification.
+### ESP-HAL build
 
-## Data flow for monitor
+1. The user runs Build Firmware.
+2. Project metadata identifies the workspace as ESP-HAL and provides the target.
+3. The scheduler chooses a job count.
+4. RustProjectManager invokes cargo build --release --jobs.
+5. Cargo metadata is used to locate the single binary ELF.
+6. The extension verifies the artifact and reports the result.
 
-The command manager prepares the required environment and monitor options. The serial manager launches the ESP-IDF monitor process using the configured Python environment and baud rate, streams output to a terminal session, and controls process termination when the session is closed.
+### Flash and monitor
+
+The command manager reads the selected serial port and baud rate. ESP-IDF uses its IDF flash/monitor tools; ESP-HAL uses espflash and an external terminal for monitoring. Both backends share the serial-port selection setting.
 
 ## Design principles
 
-- Use native VS Code APIs for user interaction.
-- Delegate firmware build/flash/monitor semantics to ESP-IDF.
-- Keep process invocation explicit and avoid shell command-string construction.
-- Validate user-controlled target, port, and path values.
-- Keep build artifacts on persistent storage.
-- Make long-running operations cancellable or stoppable where supported.
-- Expose detailed diagnostics in the Output channel.
+- Use native VS Code APIs for the main user interface.
+- Keep ESP-IDF and ESP-HAL build paths separate.
+- Let each framework own its project and dependency semantics.
+- Use explicit process arguments and trusted executable resolution.
+- Validate user-controlled targets, ports, paths, and network destinations.
+- Keep generated files on persistent storage.
+- Make long operations cancellable or stoppable where supported.
+- Report actionable diagnostics in the ESP Native Output channel.

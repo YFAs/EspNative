@@ -1,37 +1,52 @@
 # Quick start
 
-This is the shortest safe route from an opened ESP-IDF workspace to a running firmware image.
+Use the path that matches the active project's framework. ESP-IDF and ESP-HAL share the device workflow, but their environment setup and build tools are different.
 
-## One-time environment preparation
+## One-time setup: ESP-IDF
 
-1. Open the firmware project's root folder in VS Code.
-2. Run **ESP Native: Open Settings**.
-3. Set `espNative.idfPath`, `espNative.toolsPath`, and `espNative.pythonEnvPath`.
-4. Set `espNative.pythonPath` when automatic base-Python discovery is not suitable.
-5. Keep `espNative.installTools` enabled if ESP Native should install the compiler and build tools.
-6. Run **ESP Native: Setup Environment**.
-7. Run **ESP Native: Doctor** and inspect the report.
+1. Open an ESP-IDF project root or create one with **ESP Native: Create Project**.
+2. Open **ESP Native: Open Settings**.
+3. Set espNative.idfPath, espNative.toolsPath, and espNative.pythonEnvPath.
+4. Set espNative.pythonPath to the base python.exe when automatic discovery is not suitable.
+5. Keep espNative.installTools enabled when the setup process should install missing IDF tools.
+6. Run **ESP Native: Setup ESP-IDF Environment**.
+7. Run **ESP Native: Run Diagnostics**.
+
+The current IDF manager validates ESP-IDF 6.1.1.
+
+## One-time setup: ESP-HAL / Rust
+
+1. Install Rust using rustup.
+2. Restart VS Code.
+3. Open or create an ESP-HAL project.
+4. Run **ESP Native: Check / Install Rust Tools**.
+5. Confirm installation only if required tools are missing.
+6. Reload VS Code when prompted.
+7. Run **ESP Native: Run Diagnostics**.
+
+The Rust path does not require the ESP-IDF Python environment.
 
 ## Per-project workflow
 
-1. Run **ESP Native: Select Target**.
-2. Choose ESP32-S3 or ESP32-C3 according to the physical chip.
-3. Run **ESP Native: Build**.
+1. Check that the active project framework is correct.
+2. Confirm the chip target. For ESP-HAL, the target is fixed in the generated project metadata.
+3. Run **ESP Native: Build Firmware**.
 4. Connect the board and run **ESP Native: Select Serial Port**.
-5. Run **ESP Native: Flash**.
-6. Run **ESP Native: Monitor**.
+5. Run **ESP Native: Flash Firmware**.
+6. Run **ESP Native: Open Serial Monitor**.
 
-## Fast path
+## Combined fast path
 
-After the environment, target, and serial port are configured, use **ESP Native: Build, Flash and Monitor** to run the three operations sequentially.
+After the environment, project target, and serial port are ready, run **ESP Native: Build, Flash and Monitor**. The command performs the three stages sequentially. A build failure stops the workflow before flashing; a flash failure stops it before the monitor starts.
 
-The combined operation does not replace the separate commands. Use separate Build and Flash commands when you want to inspect the output or avoid writing firmware to the device.
+Always verify the selected board and serial port before using the combined command because it writes firmware to hardware.
 
-## Useful commands when something goes wrong
+## Useful commands
 
-- **Refresh View:** refreshes the ESP Native Activity Bar tree.
-- **Doctor:** reports environment checks.
-- **Open Settings:** opens the extension-specific settings.
-- **Clean Build:** removes generated build output after an explicit confirmation. It is not a routine first troubleshooting step; try the focused diagnostics first.
+- **ESP Native: Create Project** — create an ESP-IDF or ESP-HAL starter.
+- **ESP Native: Run Diagnostics** — run framework-aware checks.
+- **ESP Native: Configure Build** — select Automatic, Manual, or Turbo parallelism.
+- **ESP Native: Clean Build** — confirmed cleanup through idf.py fullclean or cargo clean, according to the active backend.
+- **ESP Native: Refresh View** — refresh the main status/workflow tree.
 
-See [Troubleshooting](../troubleshooting/common-errors.md) for error-specific guidance.
+See [Troubleshooting](../troubleshooting/common-errors.md) when a step fails.

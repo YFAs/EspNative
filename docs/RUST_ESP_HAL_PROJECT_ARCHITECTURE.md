@@ -1,128 +1,93 @@
-# Rust ESP-HAL and Project Creation Architecture
+# Rust ESP-HAL and project creation architecture
 
-## Goals
+This document records the implemented project-creation and Rust-backend design. It is not a proposal for the current feature set.
 
-Add Rust-based ESP-HAL projects without changing the existing ESP-IDF build, flash, monitor, or environment implementation.
+## Supported frameworks
 
-The supported project frameworks are independent choices:
+| Framework | Language | Build backend | Flash backend | Runtime |
+|---|---|---|---|---|
+| ESP-IDF | C / C++ | idf.py and CMake/Ninja | idf.py | FreeRTOS |
+| ESP-HAL | Rust, no_std | Cargo | espflash | Bare-metal or Embassy async |
 
-- `esphal`: Rust, `no_std`, using the official Espressif `esp-generate` project generator.
-- `espidf`: C/C++, using ESP-IDF and the existing ESP Native environment.
+Supported chips:
+- ESP32-S3: ESP-IDF target esp32s3; Rust triple xtensa-esp32s3-none-elf.
+- ESP32-C3: ESP-IDF target esp32c3; Rust triple riscv32imc-unknown-none-elf.
 
-The selected chip is a target setting, not a framework:
+## Runtime rules
 
-- ESP32-S3: `xtensa-esp32s3-none-elf` for ESP-HAL.
-- ESP32-C3: `riscv32imc-unknown-none-elf` for ESP-HAL.
+ESP-IDF uses FreeRTOS. The project wizard does not expose Embassy as an ESP-IDF runtime.
 
-## Runtime model
+ESP-HAL offers Bare-metal or Embassy async. Current ESP-HAL Embassy integration uses esp-rtos with its embassy feature. Do not generate projects using the deprecated esp-hal-embassy crate.
 
-Runtime selection is conditional on the framework:
+## Project metadata
 
-| Framework | Runtime choices |
-| --- | --- |
-| ESP-HAL | Bare-metal (no Embassy) or Embassy async |
-| ESP-IDF | FreeRTOS (the standard ESP-IDF runtime; not an optional Embassy choice) |
+The wizard and CLI write .esp-native/project.json with schemaVersion 1, framework, target, and runtime. The framework field is used for backend routing. The Rust target field determines the Rust compiler target triple and toolchain.
 
-For current ESP-HAL ecosystem projects, Embassy integration is provided by `esp-rtos` with its `embassy` feature. The older `esp-hal-embassy` crate is no longer maintained and its functionality has been merged into `esp-rtos`. Do not generate new projects using the deprecated crate.
+The generated .vscode/settings.json includes espNative.framework and espNative.target. For ESP-HAL projects, RustProjectManager also configures Rust Analyzer target, targetDir, and RUSTUP_TOOLCHAIN.
 
-## Project creation UX
+## VS Code project wizard
 
-The VS Code wizard asks, in order:
-
-1. Framework: ESP-HAL (Rust) or ESP-IDF (C/C++).
-2. Chip: ESP32-S3 or ESP32-C3.
-3. Runtime:
-   - ESP-HAL: Bare-metal or Embassy async.
-   - ESP-IDF: show FreeRTOS as the fixed runtime; do not offer Embassy.
+ProjectCreationManager collects:
+1. Framework.
+2. Chip target.
+3. Runtime (FreeRTOS is fixed for ESP-IDF).
 4. Project name.
 5. Parent directory.
-6. Confirm and create.
 
-The wizard should validate the project name and destination, avoid overwriting existing files, and open the newly created project only after successful generation.
+It validates the inputs and refuses to overwrite an existing destination. It generates ESP-HAL projects with esp-generate and creates a minimal ESP-IDF C/FreeRTOS starter for the other backend. On successful creation, it writes metadata and offers to open the destination.
 
-## CLI contract
+## CLI
 
-The companion CLI will expose:
+The package exposes the espnative binary through the npm bin declaration. After compiling and running npm link, the following commands are available:
 
-- `espnative create esphal`
-- `espnative create espidf`
-
-It will accept equivalent flags for non-interactive use (framework, target, runtime, name, and output directory). Missing required values may be prompted for in an interactive terminal. Invalid framework/runtime combinations must fail before any files are written.
-
-## Provider architecture
-
-- `ProjectCreationManager`: owns the VS Code wizard and delegates creation.
-- `ProjectProvider`: common interface for validation and generation.
-- `EspHalProjectProvider`: invokes the official `esp-generate` tool with explicit chip/runtime options.
-- `EspIdfProjectProvider`: creates the existing ESP-IDF project layout and configures its target.
-- Existing `CommandManager`: remains the ESP-IDF workflow owner initially; Rust build support will be added as a separate backend rather than routing Cargo through `idf.py`.
-- Shared serial-port discovery and serial monitor infrastructure should be reused only where the process/tooling contracts are compatible. Flashing must be provider-aware: ESP-HAL uses `espflash`; ESP-IDF continues using `idf.py`.
-
-## Toolchain requirements
-
-ESP-HAL generation/building requires Rust tooling independently of ESP-IDF:
-
-- Rust toolchain management via `rustup`.
-- Xtensa support for ESP32-S3 via `espup`.
-- RISC-V target support for ESP32-C3 via the stable Rust toolchain.
-- `esp-generate` for supported, version-aligned project templates.
-- `espflash` for flashing and serial monitoring.
-
-Tool installation must be opt-in or explicitly confirmed. ESP-IDF setup must not install Rust tools, and Rust setup must not mutate the ESP-IDF Python environment.
-
-## Versioning and template policy
-
-Do not hardcode arbitrary `esp-hal`, Embassy, or `esp-rtos` versions in hand-written templates. Prefer the official `esp-generate` release because its template pins a compatible set of ecosystem crates. Check generator availability and supported options before project generation. Record the generator version in the project metadata/output log.
-
-## Implementation sequence
-
-1. Add framework/runtime/target domain types and the project creation wizard.
-2. Add ESP-HAL generation through `esp-generate` and verify both target chips with Bare-metal and Embassy options.
-3. Add the ESP-IDF project creation provider without changing existing project workflows.
-4. Add provider-aware Cargo build, flash, monitor, and diagnostics.
-5. Add the companion CLI and document interactive/non-interactive usage.
-6. Add automated validation and template-generation tests.
-
-## Safety and compatibility constraints
-
-- Never expose Embassy as an ESP-IDF runtime choice.
-- Never run `idf.py` for an ESP-HAL project.
-- Never run Cargo/espflash for an ESP-IDF project unless a future explicit integration requires it.
-- Preserve existing ESP-IDF settings and build directory behavior.
-- Do not overwrite a non-empty destination directory.
-
-
-## Implemented in the initial project-creation increment
-
-- VS Code command: `ESP Native: Create Project`.
-- Framework-aware wizard with chip and runtime selection.
-- ESP-HAL generation via `esp-generate --headless`.
-- Minimal ESP-IDF C/FreeRTOS starter project.
-- `.esp-native/project.json` metadata and workspace framework/target settings.
-- Separate Rust toolchain setup command. It requires rustup to be installed first, then installs `espup`, the Espressif toolchains, `esp-generate`, and `espflash` after explicit confirmation.
-- ESP-HAL build via `cargo build --release`.
-- ESP-HAL flash and monitor via `espflash`; clean via `cargo clean`.
-- Diagnostics select Rust or ESP-IDF checks from project metadata.
-- Companion CLI source at `src/cli.ts`, exposed as the `espnative` npm binary.
-
-## CLI examples
-
-After compiling the extension and linking the local package globally with `npm link`:
-
-```powershell
+~~~powershell
 espnative create esphal
-espnative create esphal --target esp32s3 --runtime embassy --name SensorNode --output C:\ESP32\PROJECTS
-espnative create esphal --target esp32c3 --runtime bare-metal --name C3Blink --output C:\ESP32\PROJECTS
-espnative create espidf --target esp32s3 --name IdFApp --output C:\ESP32\PROJECTS
-```
+espnative create esphal --target esp32s3 --runtime embassy --name SensorNode --output C:/ESP32/PROJECTS
+espnative create esphal --target esp32c3 --runtime bare-metal --name C3Blink --output C:/ESP32/PROJECTS
+espnative create espidf --target esp32s3 --name IdFApp --output C:/ESP32/PROJECTS
+~~~
 
-When required values are omitted, the CLI prompts in an interactive terminal. ESP-IDF always uses FreeRTOS; passing an ESP-HAL runtime such as Embassy to an ESP-IDF project is rejected.
+The CLI prompts for missing required values in an interactive terminal. It validates framework/runtime combinations, project names, parent directories, and destination conflicts.
 
-## Current backend boundaries
+## Rust toolchain setup
 
-- ESP-HAL uses Cargo and espflash. It does not require the ESP-IDF Python environment.
-- ESP-IDF continues to use the existing idf.py/Ninja implementation.
-- Both frameworks reuse the extension's serial-port selection setting.
-- Rust serial monitoring currently opens an external espflash terminal; the ESP-IDF monitor continues using the existing managed pseudoterminal.
-- The Rust backend currently supports a single binary Cargo target per project.
-- Toolchain installation requires rustup to be installed by the user before running the extension setup action.
+Rustup and Cargo must exist before the extension can manage ESP-specific Rust tools. The setup command checks for espup, the ESP32-S3 Xtensa compiler/toolchain, the ESP32-C3 stable RISC-V target, esp-generate, and espflash.
+
+When all required items are detected, the command returns without installing anything. If components are missing, it asks for explicit confirmation and installs only the missing items. The project wizard can separately offer to install esp-generate when it is absent at first use.
+
+## Rust backend behavior
+
+RustProjectManager:
+- validates schemaVersion/framework/target metadata;
+- derives the target triple and toolchain from the project metadata;
+- configures Rust Analyzer workspace settings;
+- invokes cargo build --release --jobs;
+- resolves the root package through cargo metadata;
+- requires exactly one binary Cargo target;
+- verifies the generated release ELF;
+- flashes with espflash using the selected port and baud rate;
+- starts espflash monitor in an external VS Code terminal;
+- cleans generated output through cargo clean;
+- runs Rust Doctor checks.
+
+## Backend boundaries
+
+- ESP-HAL does not require the ESP-IDF Python environment.
+- ESP-IDF commands continue through the IDF environment and existing build/serial services.
+- Both backends share the workspace serial-port and baud-rate settings.
+- ESP-HAL monitor uses an external terminal; ESP-IDF uses the managed IDF monitor process.
+- The first Rust backend supports one binary Cargo target per project.
+- Component Marketplace manages ESP-IDF components, not Cargo crates.
+
+## Retargeting limitation
+
+The current Select Target command updates espNative.target at workspace scope. It does not rewrite an ESP-HAL project's .esp-native/project.json or retarget Cargo. The Rust target is fixed when the project is created unless the user performs a complete manual retargeting change and verifies it.
+
+## Design constraints
+
+Never:
+- run idf.py for an ESP-HAL project;
+- run Cargo/espflash for an ESP-IDF project;
+- expose Embassy as an ESP-IDF runtime;
+- overwrite a pre-existing project directory;
+- claim that tool installation or diagnostics prove a firmware build or hardware test succeeded.

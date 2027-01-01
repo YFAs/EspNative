@@ -1,47 +1,74 @@
 # CommandManager
 
-`CommandManager` is the central user-workflow coordinator. It translates VS Code commands into calls to the environment, build, process, and serial services.
+CommandManager is the central workflow coordinator. It translates VS Code commands into framework-specific calls and shared device operations.
 
 ## Responsibilities
 
-- Register public ESP Native commands.
-- Read the `espNative` VS Code configuration namespace.
-- Require an open workspace root.
-- Resolve the build directory.
-- Run environment setup with cancellable VS Code progress.
-- Select and validate a chip target.
-- Select and persist a serial port.
-- Require an initialized environment before ESP-IDF operations.
-- Invoke build, flash, monitor, combined workflow, clean, and Doctor actions.
-- Update status state and report errors to the user.
+- Register build, flash, monitor, clean, Doctor, target, serial, environment, and build-policy commands.
+- Read the espNative workspace configuration.
+- Resolve the first active workspace folder.
+- Detect ESP-HAL projects from .esp-native/project.json.
+- Require a ready ESP-IDF environment for ESP-IDF operations.
+- Delegate ESP-HAL build/flash/monitor/clean/Doctor to RustProjectManager.
+- Delegate ESP-IDF setup and diagnostics to EnvironmentManager.
+- Resolve the workspace-contained ESP-IDF build directory.
+- Read the shared serial-port and baud-rate settings.
+- Update status and report process failures.
+
+## Backend selection
+
+The active workspace is routed to the Rust backend only when RustProjectManager validates metadata with framework esphal. ESP-HAL metadata also identifies the target used by RustProjectManager.
+
+Other projects use the ESP-IDF path. ESP-IDF operations require the EnvironmentManager ready state; the Rust path does not.
+
+Do not add framework-specific shell commands directly to UI callbacks. Keep the routing and validation in the command/service layer.
 
 ## Workspace selection
 
-The recorded `workspaceRoot()` uses the first item in `vscode.workspace.workspaceFolders`. If no workspace is open, the operation throws an instruction to open an ESP-IDF project folder.
+workspaceRoot() uses the first VS Code workspace folder. If no folder is open, the command fails with an instruction to open a project.
 
-For predictable results, open one firmware project as the primary workspace folder rather than relying on multi-root behavior.
+Multi-root workspace behavior is limited. Open the intended firmware project as the primary workspace folder.
 
-## Environment readiness gate
+## ESP-IDF environment gate
 
-Before an operation that requires ESP-IDF, the manager checks that the environment is ready and that the IDF, path, and exported variables state objects exist. If not, it asks the user to run Setup Environment first.
+Before IDF operations, the manager checks that the environment ready state, validated IDF information, paths, and exported variables are present. Setup failures must stop the operation before invoking idf.py.
 
-This avoids launching an ESP-IDF command with incomplete paths or variables.
+## Build routing
 
-## IDF invocation
+For ESP-HAL, the manager asks RustProjectManager to build using the shared build-job policy.
 
-The IDF execution method resolves the virtual-environment Python executable and `<idfPath>\tools\idf.py`, adds the configured build directory and `IDF_TARGET`, sets the project root as the working directory, and invokes the process runner with the prepared environment.
+For ESP-IDF, it obtains the ready environment, validates the configured target, resolves the build directory, logs the scheduler allocation, and delegates to BuildManager. BuildManager chooses direct Ninja or the idf.py fallback.
 
-The operation label is used for status reporting and error context. The output channel receives the command information and streamed process output.
+## Flash and monitor routing
+
+Both backends use the current selected serial port or configured workspace fallback, then validate its shape.
+
+- ESP-IDF flash/monitor uses the ready IDF environment and SerialManager.
+- ESP-HAL flash/monitor uses RustProjectManager and espflash.
+
+The ESP-HAL monitor runs in a VS Code terminal. RustProjectManager prompts to stop its own active monitor before starting a flash operation.
+
+## Clean and Doctor routing
+
+Clean displays a confirmation before selecting idf.py fullclean or cargo clean.
+
+Doctor selects the ESP-IDF environment checks or the ESP-HAL Rust executable checks according to project metadata.
+
+## Rust tool setup
+
+The Rust setup command first requires rustup and Cargo. It checks whether espup, the Xtensa toolchain, the C3 RISC-V target, esp-generate, and espflash are present. When all are detected, it reports ready and exits without running installation commands. When components are missing, it asks the user for permission and schedules only missing items.
+
+Do not change this flow to install every Rust component unconditionally.
 
 ## Error handling
 
-Registered command callbacks catch exceptions, write `[ERROR] <message>` to the output channel, and show the error through VS Code. Keep expected validation failures clear and actionable; do not swallow the original process error.
+Registered command callbacks catch exceptions, write [ERROR] messages to the ESP Native Output channel, and show a VS Code notification. Preserve the original process output and use actionable error messages.
 
-## Extension rules for future commands
+## Rules for future commands
 
-- Do not create a second independent configuration namespace.
-- Reuse the ready-environment check.
-- Validate any target, port, URL, or filesystem input before invocation.
-- Prefer an explicit argument array over a shell string.
-- Use VS Code progress for long operations and cancellation where supported.
-- Add the new command to `package.json`, command documentation, and troubleshooting pages.
+- Keep one espNative configuration namespace.
+- Preserve the framework boundary.
+- Validate user-controlled target, port, path, URL, and executable inputs.
+- Prefer explicit argument arrays and shell:false.
+- Use cancellable VS Code progress for longer operations.
+- Add new command contributions, runtime registration, user documentation, and troubleshooting coverage together.

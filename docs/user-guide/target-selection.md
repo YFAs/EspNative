@@ -1,41 +1,32 @@
 # Target selection
 
-The selected target tells ESP-IDF which chip family to configure and build for. It must match the actual silicon on the development board.
+ESP Native currently exposes ESP32-S3 and ESP32-C3. The selected chip must match the silicon fitted to the development board.
 
-## Current target list
+## Supported chip identifiers
 
-| Display name | ESP-IDF target | Compiler family |
+| Chip | ESP-IDF target | ESP-HAL Rust target |
 |---|---|---|
-| ESP32-S3 | `esp32s3` | Xtensa |
-| ESP32-C3 | `esp32c3` | RISC-V |
+| ESP32-S3 | esp32s3 | xtensa-esp32s3-none-elf |
+| ESP32-C3 | esp32c3 | riscv32imc-unknown-none-elf |
 
-These are the two targets exposed by the current selection command. Other ESP32 family members are not included in the documented target list.
+The ESP32-S3 uses the Xtensa compiler family; ESP32-C3 uses the RISC-V compiler family.
 
 ## Select a target
 
-1. Open the Command Palette with `Ctrl+Shift+P`.
-2. Run **ESP Native: Select Target**.
-3. Select ESP32-S3 or ESP32-C3.
-4. The value is written to the workspace configuration and reflected in the extension status state.
+Run **ESP Native: Select Target** and choose the chip. The command writes espNative.target at workspace scope and updates the target status display.
 
-The default value recorded in the extension settings is `esp32s3`.
+For ESP-IDF, the selected value is validated and applied as IDF_TARGET to ESP-IDF operations.
 
-## How the target is applied
+## ESP-HAL target selection
 
-The command manager validates the configured target against an allowlist. Build and other `idf.py` operations include the target as `IDF_TARGET=<target>`.
+For ESP-HAL projects, the selected Rust target triple and toolchain are chosen by the project-creation wizard and stored in .esp-native/project.json.
 
-The target is a compile-time selection. It does not detect the chip through the serial port and should not be treated as an automatic board-identification feature.
+The current Select Target command updates the VS Code workspace setting; it does not rewrite the ESP-HAL metadata or retarget Cargo. Therefore, do not use Select Target to switch an existing Rust project between chip families. Create a new project for the other target, or perform an advanced retargeting change only when you can update and verify all matching project metadata and Cargo configuration.
 
-## Changing target on an existing workspace
+## Changing an ESP-IDF target
 
-Switching target changes the CMake configuration expected in the build folder. For a different chip, it is safest to use a separate build folder or run Clean Build after confirming that you no longer need the previous generated output. Do not mix ESP32-S3 and ESP32-C3 build artifacts.
+Changing targets changes the generated CMake configuration. Use a separate build directory or run Clean Build after preserving any generated files you need. Never mix ESP32-S3 and ESP32-C3 outputs in a single build tree.
 
-The target choice does not determine:
+## Board-specific settings are separate
 
-- GPIO wiring or board pin aliases.
-- Flash capacity or flash mode.
-- PSRAM presence, mode, or speed.
-- External sensors or other peripherals.
-- Partition-table suitability.
-
-Configure those details in the firmware project's board configuration and `sdkconfig` as appropriate.
+A chip target does not determine GPIO numbering, board pin aliases, flash size, flash mode, PSRAM presence/type/speed, UART/USB console routing, external sensor wiring, or partition-table suitability. Verify those details against the exact board/module documentation.

@@ -1,128 +1,180 @@
 # ESP Native
 
-**Native ESP-IDF development workflow for Visual Studio Code**  
-**Documentation version:** 1.0  
-**Extension version documented:** 0.1.0  
-**ESP-IDF baseline:** 6.1.1  
-**Primary platform:** Windows 10 / Windows 11
+**A native Visual Studio Code workflow for ESP-IDF and Rust ESP-HAL development.**
 
-ESP Native is a Visual Studio Code extension intended to make common ESP-IDF development tasks available through native VS Code commands and an Activity Bar view. It provides a managed workflow for environment setup and validation, target selection, serial-port selection, firmware builds, flashing, serial monitoring, and cleaning generated build output.
+ESP Native is a VS Code extension for creating, building, flashing, and monitoring firmware for ESP32-S3 and ESP32-C3 boards. It brings the common embedded-development tasks into native VS Code Activity Bar views and commands while delegating compilation and device operations to the official toolchains.
 
-It is designed around the official ESP-IDF toolchain rather than the Arduino framework. The currently documented chip targets are **ESP32-S3** and **ESP32-C3**.
+The extension supports two separate project backends:
 
-> **Accuracy note:** This documentation is based on the ESP Native 0.1.0 implementation details and behavior recorded during development through 27 December 2026. A feature marked as implemented has supporting source or test evidence in the project history. A feature marked as partially verified has a working implementation but not exhaustive coverage across all boards and host configurations. Always treat the checked-out `package.json` and source code as the final authority if they differ from this guide.
+| Backend | Language | Build | Flash | Monitor | Runtime choices |
+|---|---|---|---|---|---|
+| ESP-IDF | C / C++ | CMake + Ninja through ESP-IDF | idf.py | ESP-IDF monitor | FreeRTOS |
+| ESP-HAL | Rust, no_std | Cargo | espflash | espflash monitor | Bare-metal or Embassy async |
 
-## At a glance
+The current validated ESP-IDF baseline is **ESP-IDF 6.1.1**. The primary and best-documented host is **Windows 10/11** with a local VS Code workspace.
 
-- Native VS Code Activity Bar and TreeView interface; no custom Webview is required for the main panel.
-- ESP-IDF 6.1.1 environment validation and setup.
-- ESP32-S3 and ESP32-C3 target selection.
-- Windows serial-port discovery and selected-port management.
-- Build, Flash, Monitor, Build–Flash–Monitor, Clean Build, and Doctor commands.
-- Adaptive build parallelism: Automatic, Manual, and Turbo modes.
-- Direct Ninja build execution when the configured build directory contains a compatible Ninja/CMake build; fallback through `idf.py` when direct Ninja execution cannot be used.
-- Build artifacts remain on the configured filesystem, normally the project SSD/NTFS volume. Windows manages its own file cache.
-- Process execution uses argument arrays with `shell: false`, cancellation support, bounded captured output, and explicit validation of targets, serial-port names, URLs, and workspace-relative paths.
-- Component Marketplace with category/search browsing, dependency planning, SHA-verified installation, application CMake integration, update checks, version history, rollback, and guarded uninstall.
+## Capabilities
 
-## What ESP Native is — and is not
+- **Project creation:** interactive wizard for ESP-IDF or ESP-HAL projects, target selection, runtime selection, project-name validation, and safe destination checks.
+- **ESP-IDF workflow:** environment setup, target selection, adaptive build, flash, serial monitor, clean, and diagnostics.
+- **Rust ESP-HAL workflow:** Rust toolchain checks, ESP-HAL project generation, Cargo release builds, espflash programming, serial monitoring, and Rust diagnostics.
+- **Native VS Code interface:** ESP Native Activity Bar, project/status view, workspace file explorer, and Components view.
+- **Adaptive build scheduling:** Automatic, Manual, and Turbo job-count policies.
+- **Component Marketplace:** catalog browsing, dependency planning, installation, update, rollback, application CMake integration, and guarded uninstall for ESP-IDF components.
+- **Localization:** English and Turkish interface strings, with a system-language option for extension-owned UI text.
+- **Diagnostics:** framework-aware Doctor reports and a dedicated Output channel.
 
-ESP Native is a workflow controller around ESP-IDF. It prepares the environment variables and executable paths needed to run Espressif's tools, invokes the ESP-IDF build/flash operations, starts the ESP-IDF serial monitor, and presents status and output through VS Code.
+ESP Native orchestrates the official tools; it does not replace the compilers, linkers, frameworks, bootloaders, CMake, Ninja, Cargo, or device flashing utilities.
 
-It does not replace ESP-IDF, CMake, Ninja, the Xtensa/RISC-V compiler toolchains, Python, or the device bootloader. The firmware source code remains the responsibility of the project being opened in VS Code.
+## Supported targets
 
-The extension is not an operating-system sandbox. It validates inputs and launches child processes without a shell, but those processes still run under the current user's Windows account and inherit the permissions and access granted to that account.
+| Chip | ESP-IDF target | ESP-HAL target triple |
+|---|---|---|
+| ESP32-S3 | esp32s3 | xtensa-esp32s3-none-elf |
+| ESP32-C3 | esp32c3 | riscv32imc-unknown-none-elf |
 
-The default documented workflow does not depend on OpenOCD or the ESP-IDF Unity test framework. Debug-probe workflows and Unity-based testing are outside the current core feature set.
+Do not infer support for other ESP32 variants. Chip support does not determine board-level GPIO assignments, flash capacity, PSRAM configuration, partition layout, or peripheral wiring.
 
-## Main workflow
+## Getting started
 
-1. Open the root folder of an ESP-IDF project in VS Code.
-2. Configure the ESP-IDF, tools, and Python virtual-environment paths in ESP Native settings.
-3. Run **ESP Native: Setup Environment**.
-4. Select **ESP32-S3** or **ESP32-C3**.
-5. Build the project.
-6. Select the board's serial port.
-7. Flash the firmware.
-8. Start the serial monitor and inspect the device output.
+### 1. Install the extension from source
 
-The complete walkthrough is in [Getting Started](docs/getting-started/quick-start.md).
+This repository is currently structured as a TypeScript extension source project. From a local clone:
 
-## Documentation map
+~~~powershell
+npm.cmd install
+npm.cmd run compile
+~~~
 
-| Section | What it covers |
+Open the repository in VS Code and press **F5** to launch an Extension Development Host. The repository does not currently document a published Marketplace release or a prebuilt VSIX download; use the packaging workflow only when one is added to the project.
+
+### 2. Create a project
+
+Run **ESP Native: Create Project** from the Command Palette or the ESP Native sidebar.
+
+Choose:
+1. Framework: ESP-IDF (C/C++) or ESP-HAL (Rust).
+2. Chip: ESP32-S3 or ESP32-C3.
+3. Runtime: ESP-IDF uses FreeRTOS; ESP-HAL offers Bare-metal or Embassy async.
+4. Project name and parent directory.
+
+The wizard refuses to overwrite an existing destination. See [Project creation](docs/user-guide/project-creation.md).
+
+### 3. Prepare the selected framework
+
+**ESP-IDF:** configure the IDF checkout, tools directory, and Python environment, then run **ESP Native: Setup ESP-IDF Environment**. The current manager validates ESP-IDF 6.1.1.
+
+**ESP-HAL:** install Rust with rustup first, restart VS Code, then run **ESP Native: Check / Install Rust Tools**. The command checks installed components and asks before installing only missing items. See [Rust ESP-HAL workflow](docs/user-guide/rust-esphal.md).
+
+### 4. Build, flash, and monitor
+
+1. Run **ESP Native: Run Diagnostics**.
+2. Select the target if it is not already correct.
+3. Run **ESP Native: Build Firmware**.
+4. Connect the board and select its current serial port.
+5. Run **ESP Native: Flash Firmware**.
+6. Run **ESP Native: Open Serial Monitor**.
+
+For the sequential workflow, use **ESP Native: Build, Flash and Monitor** after verifying the target and port.
+
+## Framework-specific behavior
+
+### ESP-IDF
+
+ESP Native prepares the IDF environment and then invokes ESP-IDF's Python tools. The build normally uses the workspace-relative directory:
+
+~~~text
+<workspace>/.esp-native/build
+~~~
+
+When the generated CMake/Ninja tree is compatible, the extension can invoke Ninja directly with the calculated job count. Otherwise it falls back to the IDF build command. Flashing and monitoring continue to use ESP-IDF tooling.
+
+### ESP-HAL
+
+ESP-HAL projects are generated with the official esp-generate tool. The extension uses Cargo for release builds and espflash for programming and monitoring. The current Rust backend supports one binary Cargo target per project. Rust projects do not require the ESP-IDF Python environment.
+
+The ESP32-S3 Rust environment uses the Espressif Xtensa toolchain; ESP32-C3 uses the stable RISC-V target. See [Rust ESP-HAL workflow](docs/user-guide/rust-esphal.md) and [Rust troubleshooting](docs/troubleshooting/rust-errors.md).
+
+## Build performance
+
+Three policies are available:
+
+- **Automatic:** estimates parallelism from available memory and logical CPU count. Its current heuristic uses 1.5 GiB per job and reserves the greater of 12% of physical RAM or 3 GiB.
+- **Manual:** uses the configured job count from 1 through 64.
+- **Turbo:** uses a more aggressive estimate, currently 1 GiB per job and a reserve of the greater of 5% of physical RAM or 1 GiB.
+
+The scheduler passes its job count to Ninja for ESP-IDF direct builds and to Cargo for ESP-HAL release builds. These estimates are snapshots, not operating-system memory reservations or performance guarantees.
+
+Build artifacts stay on the normal configured filesystem. ESP Native does not create a RAM disk, virtual drive, or custom in-memory filesystem. Windows manages its own file cache.
+
+## Component Marketplace
+
+The Components view is intended for ESP-IDF application components. It can browse the repository registry, plan declared Marketplace dependencies, install packages, integrate selected dependencies into main/CMakeLists.txt, check for updates, roll back to saved versions, and uninstall only when integrity checks pass.
+
+Marketplace installation does not automatically add a component to the application's dependency list. Use **Add to Application** and review the proposed REQUIRES or PRIV_REQUIRES change. The registry is maintained separately from the extension code; available packages may change over time.
+
+## Interface and language
+
+The Activity Bar contains the ESP Native workflow view, a Workspace file explorer, and a Components view. File selection opens the file in VS Code; the Workspace view is not a replacement for the full Explorer.
+
+The setting **espNative.language** accepts:
+- **en** — English (default).
+- **tr** — Turkish.
+- **system** — use the VS Code localization fallback for extension-owned interface text.
+
+Command titles are also supplied through VS Code's package localization files. See [Settings](docs/configuration/settings.md).
+
+## Documentation
+
+| Guide | Description |
 |---|---|
-| [Getting started](docs/getting-started/requirements.md) | Requirements, installation, first project, quick start |
-| [User guide](docs/user-guide/activity-bar.md) | Activity Bar, environment setup, targets, ports, build, flash, monitor, clean, doctor |
-| [Component Marketplace](docs/user-guide/component-marketplace.md) | Browse, install, dependency resolution, CMake integration, updates, rollback, and safe uninstall |
-| [Configuration](docs/configuration/settings.md) | Extension settings, build policies, build-directory layout |
-| [Architecture](docs/architecture/overview.md) | Extension lifecycle, commands, environment, process, build and serial modules |
-| [Security](docs/security/security-model.md) | Input validation, path boundaries, child-process behavior and limitations |
-| [Troubleshooting](docs/troubleshooting/common-errors.md) | Common setup, build, Python and serial-port failures |
-| [AI development](docs/ai-development/AI_PROMPT.md) | Copy-ready prompt and rules for generating ESP-IDF projects for ESP Native |
-| [Contributing](docs/contributing/documentation-maintenance.md) | How to keep documentation aligned with code |
+| [Documentation index](docs/index.md) | Recommended reading paths and complete guide map |
+| [Requirements](docs/getting-started/requirements.md) | Host, framework, target, and tool requirements |
+| [Installation](docs/getting-started/installation.md) | ESP-IDF and Rust environment setup |
+| [Quick start](docs/getting-started/quick-start.md) | First build, flash, and monitor |
+| [Project creation](docs/user-guide/project-creation.md) | Wizard and CLI project generation |
+| [ESP-HAL / Rust](docs/user-guide/rust-esphal.md) | Rust toolchain, build, flash, monitor, and limitations |
+| [Workspace view](docs/user-guide/workspace-view.md) | Workspace tree behavior |
+| [Build configuration](docs/configuration/build-configuration.md) | Automatic, Manual, and Turbo policies |
+| [Settings reference](docs/configuration/settings.md) | All contributed extension settings |
+| [Component Marketplace](docs/user-guide/component-marketplace.md) | Component installation and integrity workflow |
+| [Architecture](docs/architecture/overview.md) | Extension modules and backend routing |
+| [Security model](docs/security/security-model.md) | Process execution and security boundaries |
+| [Troubleshooting](docs/troubleshooting/common-errors.md) | Diagnostic workflow and framework-specific errors |
+| [AI development](docs/ai-development/AI_PROMPT.md) | ESP-IDF prompt and framework selection |
+| [Rust AI prompt](docs/ai-development/RUST_ESP_HAL_PROMPT.md) | Rust ESP-HAL project-generation rules |
 
-## Core commands
+## Command reference
 
-| Command Palette title | Purpose |
+The following names are the English command titles from the current package localization file. VS Code may show localized titles when its display language is Turkish.
+
+| Command | Purpose |
 |---|---|
-| `ESP Native: Setup Environment` | Validate and prepare the ESP-IDF environment |
-| `ESP Native: Select Target` | Select ESP32-S3 or ESP32-C3 |
-| `ESP Native: Select Serial Port` | Discover and select a serial port |
-| `ESP Native: Build` | Compile the open ESP-IDF project |
-| `ESP Native: Flash` | Upload the built firmware to the selected board |
-| `ESP Native: Monitor` | Open the ESP-IDF serial monitor |
-| `ESP Native: Build, Flash and Monitor` | Run build, flash, then monitor sequentially |
-| `ESP Native: Clean Build` | Confirm and remove generated build output through `idf.py fullclean` |
-| `ESP Native: Doctor` | Run environment diagnostics and report checks |
-| `ESP Native: Configure Build` | Select Automatic, Manual, or Turbo build parallelism |
-| `ESP Native: Open Settings` | Open ESP Native extension settings |
-| `ESP Native: Refresh View` | Refresh the ESP Native sidebar |
-| `ESP Native: Browse Component Marketplace` | Browse published components by category and search text |
-| `ESP Native: Add Component to Application` | Preview and add an installed component to main/CMakeLists.txt |
-| `ESP Native: Check Component Updates` | Compare installed component versions with the current catalog |
-| `ESP Native: Update All Components` | Update every component with an available compatible version |
-| `ESP Native: Rollback Component` | Restore a previously installed component version |
-| `ESP Native: Uninstall Component` | Remove a component only after file-integrity checks |
+| ESP Native: Create Project | Create an ESP-IDF or ESP-HAL project |
+| ESP Native: Setup ESP-IDF Environment | Prepare the ESP-IDF/Python/tool environment |
+| ESP Native: Check / Install Rust Tools | Detect and install missing Rust tools |
+| ESP Native: Select Target | Select ESP32-S3 or ESP32-C3 |
+| ESP Native: Select Serial Port | Choose the board's serial port |
+| ESP Native: Build Firmware | Build the active project with its framework backend |
+| ESP Native: Flash Firmware | Flash the active project's firmware |
+| ESP Native: Open Serial Monitor | Open the framework-specific serial monitor |
+| ESP Native: Build, Flash and Monitor | Run build, flash, and monitor sequentially |
+| ESP Native: Clean Build | Remove generated build output using the selected backend |
+| ESP Native: Run Diagnostics | Run IDF or Rust environment checks |
+| ESP Native: Configure Build | Select Automatic, Manual, or Turbo parallelism |
+| ESP Native: Browse Component Marketplace | Browse the ESP-IDF component catalog |
+| ESP Native: Open Settings | Open ESP Native settings |
 
-## Supported baseline
+## Important limitations
 
-| Component | Documented baseline |
-|---|---|
-| VS Code API | `^1.95.0` engine requirement |
-| ESP-IDF | Exactly `6.1.1` is validated by the current IDF manager |
-| Python | Current development environment uses Python `3.15.x`; the configured IDF virtual environment is used for ESP-IDF operations |
-| Build system | CMake + Ninja |
-| C compiler targets | Xtensa for ESP32-S3; RISC-V for ESP32-C3 |
-| Chip targets | `esp32s3`, `esp32c3` |
-| Extension language | TypeScript, strict compiler configuration |
-
-Compatibility outside this baseline must be verified before being advertised. The fact that the TypeScript implementation contains non-Windows path branches does not mean every host platform has equivalent testing or support.
-
-## Important design decisions
-
-### Native-first interface
-
-The main user interface uses the VS Code Activity Bar and TreeView APIs. Commands and settings remain accessible through the standard Command Palette and Settings UI.
-
-### ESP-IDF is the framework
-
-Projects generated for this environment should use official ESP-IDF project structure, CMake component registration, ESP-IDF drivers and services, and FreeRTOS APIs as appropriate. Arduino-specific APIs should not be introduced unless explicitly requested.
-
-### Build files stay on disk
-
-The default build folder is `.esp-native/build`, relative to the opened workspace. The extension does not create a RAM disk, virtual drive, custom filesystem, or pinned in-memory build cache. Windows may cache file data automatically and reclaims cache memory when applications need it; ESP Native does not control that cache.
-
-### Explicit resource policy
-
-Automatic and Turbo modes estimate an appropriate Ninja job count from host CPU and memory observations. Manual mode uses the configured job count. These are scheduling policies, not guarantees that a particular job count is optimal for every project.
-
-## Development status and evidence
-
-The recorded environment successfully compiled and built ESP32-S3 projects with ESP-IDF 6.1.1. A recent Turbo-mode build on a machine reporting 20 logical processors and 31.71 GB total RAM selected 20 parallel jobs. A no-source-change incremental build completed in 407 ms, and a source-change build that executed nine Ninja steps completed in 7.14 seconds. These timings are examples from one specific project and machine, not benchmarks or performance guarantees.
-
-See [CHANGELOG](CHANGELOG.md) for the documented baseline and recorded validation.
+- The current ESP-IDF manager requires exactly ESP-IDF 6.1.1.
+- The documented target list is limited to ESP32-S3 and ESP32-C3.
+- The current ESP-HAL backend supports one binary Cargo target per project.
+- ESP-HAL monitoring opens an external VS Code terminal running espflash; ESP-IDF uses its managed monitor path.
+- Component Marketplace operations are for ESP-IDF components, not Cargo crates.
+- The process runner uses explicit executable/argument separation and input validation, but it is not a sandbox. Child processes run with the current user's OS permissions.
+- Windows is the primary documented host. Other operating systems need independent verification.
 
 ## License
 
-The extension package metadata identifies the project license as MIT. Confirm that the repository contains the corresponding `LICENSE` file before redistributing a source archive or binary package. This documentation ZIP contains Markdown documentation only and does not add or replace a license file.
+The project metadata declares the MIT license. See the repository's LICENSE file for the license text.

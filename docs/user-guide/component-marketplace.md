@@ -2,53 +2,52 @@
 
 The Components view provides a native VS Code interface for browsing, installing, updating, rolling back, and removing ESP Native component packages.
 
+The Marketplace currently manages **ESP-IDF components**. It does not install or update Rust Cargo crates for ESP-HAL projects.
+
 ## Browse and search
 
-Open the **Components** view in the ESP Native Activity Bar container. Choose **Browse Components** to fetch the published catalog from the YFAs/EspNative repository. Select a category first, then use the Quick Pick search field to filter by component name, category, or description.
+Open the Components view in the ESP Native Activity Bar container and choose **Browse Components**. The extension retrieves the published registry from the ESP Native repository. Select a category and then search by component name, category, or description.
 
-The component detail view shows its version, category, supported targets, ESP-IDF minimum version, license, maintainer, install directory, package file count, dependencies, and current installation status.
+The detail view can include version, category, supported targets, minimum ESP-IDF version, license, maintainer, install directory, package file count, dependencies, and installation state. The registry is the authority for available packages; entries can change as the catalog is maintained.
 
-## Install and dependency resolution
+## Install and dependencies
 
-Choose **Install** to review the complete dependency plan before installation. Packages are installed in dependency order. Marketplace package dependencies are declared with kind="marketplace" and use the package ID in the name field; their optional version field accepts an exact version or a basic semantic-version range such as ^1.2.0, ~1.2.0, >=1.2.0, or >=1.2.0 <2.0.0.
+Choose **Install** to review the dependency plan before installation. Marketplace package dependencies are declared with kind marketplace and refer to other registry package IDs. Version constraints may be exact versions or supported semantic-version ranges.
 
-Existing manifest dependencies without a kind field are interpreted as ESP-IDF dependencies (kind="idf"). ESP-IDF dependencies such as freertos and esp_driver_spi are not downloaded from the Marketplace.
+Dependencies with kind idf are ESP-IDF component requirements. They are not downloaded from the Marketplace.
 
-The resolver checks missing dependencies, version constraints, target compatibility, install-directory conflicts, and dependency cycles. If a multi-package installation fails, packages installed by that operation are removed in reverse dependency order. The lock file records installed packages and their dependency declarations.
+The resolver checks missing dependencies, version constraints, target compatibility, install-directory conflicts, and dependency cycles. A failed multi-package operation removes packages installed by that operation in reverse dependency order.
 
-## Add a package to the application
+## Add a component to the application
 
-Installing a package copies it into the project's components/ directory. It does not automatically modify the application component.
+Installing a package places its files in the project's components directory. It does not automatically edit the application's main component registration.
 
-Use **Add to Application** and select either:
+Use **Add to Application** and select:
+- REQUIRES for a public dependency of the main component;
+- PRIV_REQUIRES for a private dependency of the main component.
 
-- REQUIRES: public dependency of the application's main component.
-- PRIV_REQUIRES: private dependency of the application's main component.
+The extension previews the edit and asks for confirmation. The current guarded edit expects exactly one idf_component_register(...) call in main/CMakeLists.txt. Missing files, symbolic links, ambiguous registration, or a file changed since preview cause the operation to stop.
 
-ESP Native previews the change to main/CMakeLists.txt and waits for confirmation. It expects exactly one idf_component_register(...) call in that file. If the file is missing, is a symbolic link, or has an ambiguous registration structure, the operation is refused. The extension preserves the existing file content and checks that the file has not changed since the preview was created.
-
-The extension does not run CMake or build firmware during this operation. Run **ESP Native: Build** separately after the application dependency has been added.
+After the edit, run **ESP Native: Build Firmware** separately. The Marketplace action does not build the project.
 
 ## Updates and rollback
 
-Use **Check for Updates** to compare installed versions with the current catalog. **Update Component** updates one package; **Update All Components** processes all available updates sequentially.
+Use **Check for Updates** to compare installed versions with the registry. Update one package or use **Update All Components** to process available updates sequentially.
 
-Before replacing a package, ESP Native checks that the installed directory contains exactly the files recorded in the lock file and that every file's SHA-256 matches its recorded hash. Missing files, extra files, symbolic links, or locally modified files stop the update. The new package is downloaded to a staging directory and every downloaded file is checked against its Git blob SHA-1 before replacement.
+Before replacing a package, ESP Native checks that the installed directory contains the exact file list recorded in the lock file and that every file matches its recorded SHA-256 hash. Missing, extra, symbolic-link, or locally modified files stop the update.
 
-The previous package metadata and file hashes are kept in the lock file. Up to five previous versions are retained for rollback. Rollback fetches the package manifest and files from the original pinned Git commit, verifies their integrity, and replaces the current package transactionally.
+Newly downloaded files are verified against Git blob SHA-1 values from the pinned source commit before replacement. This verifies correspondence to the pinned Git content; it is not a publisher signature or a security audit.
 
-A package update is refused when its install directory changes or when its new Marketplace dependencies are missing or do not satisfy the declared version range. Install or resolve those dependencies first.
+The lock file retains previous version snapshots for rollback. Rollback retrieves the historical manifest and package at its pinned commit and verifies the files again before replacing the current version.
 
 ## Uninstall and local modifications
 
-Uninstall only removes a package when its installed file list and file hashes match the lock file. It refuses to remove a package that is required by another installed Marketplace package. User-added or locally modified files are never silently deleted.
+Uninstall removes a component only when the local file list and hashes match the lock file. It also refuses to remove a package required by another installed Marketplace package.
 
-Older version-1 lock entries without per-file SHA-256 hashes are migrated only after ESP Native retrieves the exact source-commit registry and manifest and verifies each local file against the original Git blob SHA-1. If the source commit or package metadata cannot be verified, uninstall and update fail closed.
-
-Uninstalling a package does not edit main/CMakeLists.txt. Remove that component name from the application's REQUIRES or PRIV_REQUIRES list before building the project again.
+User-added or locally modified files are not silently removed. Uninstalling a package does not edit main/CMakeLists.txt; remove the component name from REQUIRES or PRIV_REQUIRES before building again.
 
 ## Lock file
 
-The project-root esp-native.lock.json records each installed package's ID, version, pinned source commit, manifest hash, install path, installed file list, SHA-256 file hashes, dependency declarations, and up to five previous version snapshots.
+The project-root esp-native.lock.json records package IDs, versions, pinned source commits, manifest hashes, install paths, installed file lists, SHA-256 hashes, dependency declarations, and saved version snapshots.
 
-Keep this file under source control when the project needs reproducible component versions. It contains package metadata and hashes, not credentials.
+Keep the lock file under source control when reproducible component versions matter. It contains package metadata and hashes, not credentials.

@@ -1,32 +1,36 @@
 # Build, Flash and Monitor
 
-The combined command runs the three primary operations in this order:
+The combined command runs three framework-aware operations sequentially:
 
-1. Build the currently opened project.
+1. Build the active project.
 2. Flash the resulting firmware to the selected serial port.
 3. Start the serial monitor.
 
-The implementation awaits each operation before starting the next. Consequently, a build failure prevents the flash and monitor stages from being reached; a flash failure prevents monitor startup.
+The project metadata determines which backend is used:
+- ESP-IDF: idf.py / Ninja, idf.py flash, ESP-IDF monitor.
+- ESP-HAL: Cargo, espflash flash, espflash monitor.
 
 ## Before starting
 
-Prepare the ESP-IDF environment, select the correct chip target, select the correct serial port, and verify that the board is connected. Confirm that the workspace contains the intended ESP-IDF project.
+Prepare the toolchain for the active framework, run diagnostics, select the correct target, connect the intended board, and select its current serial port.
 
-## Run the command
+For ESP-HAL, the chip target is recorded in .esp-native/project.json when the project is generated. The current Select Target command updates the workspace target setting; it does not rewrite the Rust project's metadata or retarget its Cargo configuration.
 
-Open the Command Palette and choose **ESP Native: Build, Flash and Monitor**.
+## Run the combined command
 
-The command is a convenience wrapper around the separate operations. It does not change their underlying behavior, settings, or error handling.
+Choose **ESP Native: Build, Flash and Monitor** from the Command Palette or the ESP Native Quick Actions section.
+
+A build failure prevents flash and monitor. A flash failure prevents monitor startup. ESP-HAL flash also requires the monitor to release the selected port if a monitor is already active.
 
 ## When to use separate commands
 
-Use separate Build and Flash commands when:
+Use the individual Build, Flash, and Monitor commands when you need to:
+- inspect the build result before programming the board;
+- build without hardware connected;
+- flash a previously built image;
+- retain a monitor session while inspecting project files;
+- diagnose one stage at a time.
 
-- You want to inspect the build result before programming the board.
-- You want to build without connecting hardware.
-- You want to flash a previously generated image after confirming the output.
-- You need to preserve the monitor session while performing other steps.
+## Safety
 
-## Important
-
-The combined command writes firmware to the device. It should not be used when the selected port or connected board is uncertain. Check the target and port before starting.
+The combined operation writes firmware to hardware. Verify the target and serial port before running it. Never assume a familiar COM number still belongs to the same board after reconnecting.

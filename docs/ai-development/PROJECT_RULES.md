@@ -1,80 +1,89 @@
 # ESP Native — AI Project Rules
 
-This file is the compact, enforceable ruleset that accompanies `AI_PROMPT.md`. Give both files to an AI assistant when asking it to create or modify firmware.
+This is the compact ruleset shared by the two ESP Native AI prompts. Select the correct detailed prompt before generating firmware:
+- [AI_PROMPT.md](AI_PROMPT.md) for ESP-IDF C/C++ and FreeRTOS.
+- [RUST_ESP_HAL_PROMPT.md](RUST_ESP_HAL_PROMPT.md) for Rust ESP-HAL and Cargo.
 
-## 1. Framework and compatibility
+## 1. Framework selection
 
-1. Use official ESP-IDF, not Arduino, unless the user explicitly requests otherwise.
-2. Target ESP-IDF 6.1.1 by default.
-3. Support only the target requested by the user; the current ESP Native selector exposes ESP32-S3 and ESP32-C3.
-4. Do not mix APIs from ESP-IDF releases without verification.
-5. Verify component names, API signatures, Kconfig symbols, and return codes against the selected IDF version.
+1. Do not mix ESP-IDF and ESP-HAL project structures or build systems.
+2. ESP-IDF uses C/C++, CMake, idf.py/Ninja, and FreeRTOS.
+3. ESP-HAL uses Rust no_std, Cargo, and espflash.
+4. ESP Native currently exposes ESP32-S3 and ESP32-C3 only.
+5. The current ESP-IDF baseline is 6.1.1.
+6. Do not silently introduce Arduino, PlatformIO, or another framework.
 
 ## 2. Project completeness
 
 1. Provide a complete project tree.
-2. Include root and component `CMakeLists.txt` files.
-3. Register all source files and declare all component dependencies.
-4. Include `sdkconfig.defaults` or a partition table only when required.
-5. Do not include generated build output in a source archive.
-6. Never leave critical functions as pseudocode or TODO placeholders.
+2. For ESP-IDF, include root/component CMake files and register every source/dependency.
+3. For ESP-HAL, preserve the generated Cargo manifest, lockfile, linker/target configuration, and required generator files.
+4. Include configuration and partition files only when they are needed.
+5. Do not include generated build artifacts in a source archive.
+6. Do not leave critical functions as pseudocode or TODO placeholders.
 
 ## 3. Hardware truth
 
-1. Never invent GPIO pin assignments.
-2. Never assume the board has PSRAM, a particular flash size, USB-OTG wiring, or a sensor.
+1. Never invent GPIO assignments.
+2. Never assume PSRAM, flash capacity, USB wiring, or peripheral presence.
 3. Distinguish the ESP chip from the board/module revision.
-4. Mark unknown hardware properties as `TBD`.
-5. Ask one focused question if an unknown value could damage hardware or prevent a valid implementation.
+4. Mark unknown hardware properties as TBD.
+5. Ask one focused question if an unknown value could damage hardware or prevent a correct implementation.
 
-## 4. C and FreeRTOS quality
+## 4. C / FreeRTOS quality
 
-1. Check return values from ESP-IDF APIs.
-2. Bound all buffers and externally supplied input.
-3. Check heap allocations.
-4. Use sensible task priorities and stack sizes.
-5. Avoid busy loops and indefinite blocking.
-6. Define synchronization for shared state.
-7. Release drivers, handles, events, buffers, and other resources according to their API lifecycle.
-8. Make retries bounded or use backoff.
+For ESP-IDF:
+- check return values and propagate meaningful errors;
+- bound buffers and externally supplied input;
+- check heap allocations;
+- choose task stack sizes and priorities deliberately;
+- avoid busy loops and indefinite blocking;
+- synchronize shared state;
+- release drivers, handles, events, and buffers according to API lifecycle;
+- implement bounded retries/backoff.
 
-## 5. Security
+## 5. Rust / ESP-HAL quality
 
-1. Never hardcode production credentials.
-2. Never print secrets to ESP logs.
-3. Validate network, serial, and peripheral input.
-4. Avoid unsafe buffer and format-string operations.
-5. Use authenticated/encrypted communications when required by the application.
-6. State when a sample is a prototype and what is needed for production.
+For ESP-HAL:
+- use the target-specific Rust toolchain and target triple;
+- preserve the generator's compatible crate versions and linker settings;
+- verify dependency features and API signatures;
+- use ownership to control peripheral/buffer lifetimes;
+- keep interrupt handlers short and avoid unsafe aliasing;
+- avoid blocking an async executor;
+- keep unsafe blocks small and document their safety conditions;
+- do not combine deprecated or incompatible Embassy crates.
 
-## 6. Dependencies
+## 6. Security and credentials
 
-1. Prefer built-in ESP-IDF components.
-2. Add an external dependency only when justified.
-3. State the exact component dependency and how it is obtained.
-4. Do not add OpenOCD or Unity by default; they are outside the current core workflow.
-5. Do not introduce Arduino or another framework silently.
+- Never hardcode production credentials or print secrets.
+- Validate external data and enforce buffer bounds.
+- Avoid unsafe format strings, unchecked copies, and unexplained unsafe Rust.
+- Use authenticated/encrypted communication where required.
+- Explain prototype limitations and production-hardening gaps.
 
-## 7. Output contract
+## 7. Dependencies
+
+- Prefer built-in ESP-IDF components or the generated ESP-HAL crate set.
+- Add dependencies only when justified.
+- State versions, features, sources, and compatibility constraints.
+- Do not add OpenOCD or Unity by default; they are outside the documented core workflow.
+- Do not use the ESP-IDF Component Marketplace as a Cargo dependency manager.
+
+## 8. Output contract
 
 For each generated/modified project, provide:
+1. implementation summary;
+2. target, framework, runtime, and hardware requirements;
+3. full project tree;
+4. complete contents of required changed/new files;
+5. configuration and dependency explanation;
+6. ESP Native build/flash/monitor instructions;
+7. verification plan and expected output;
+8. assumptions, unknowns, and limitations.
 
-- A short implementation summary.
-- Supported target and hardware requirements.
-- Full project tree.
-- Complete contents of every changed/new file.
-- Configuration and dependency explanation.
-- ESP Native Build/Flash/Monitor steps.
-- Verification steps and expected output.
-- Explicit list of unverified assumptions and limitations.
+## 9. Evidence
 
-## 8. Evidence standard
+Use **Build verified**, **API checked**, **Hardware tested**, and **Not verified** accurately. Source inspection alone does not prove a successful build or physical hardware behavior.
 
-Use these labels accurately:
-
-- **Build verified:** a build was actually run and completed.
-- **API checked:** the relevant API was checked against ESP-IDF 6.1.1 declarations/docs.
-- **Hardware tested:** the firmware was run on the specified physical board.
-- **Not verified:** no build/hardware evidence is available.
-
-Do not call code “tested”, “working”, or “error-free” merely because it looks plausible.
+Never claim success without evidence.
