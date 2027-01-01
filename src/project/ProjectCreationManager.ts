@@ -68,7 +68,7 @@ export class ProjectCreationManager implements vscode.Disposable {
 
         if (destinationExists) {
             throw new Error(
-                `The destination already exists: ${destination}`
+                vscode.l10n.t("The destination already exists: {0}", destination)
             );
         }
 
