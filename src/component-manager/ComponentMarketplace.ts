@@ -81,7 +81,6 @@ interface RegistryFile {
 }
 
 const REPOSITORY = "YFAs/EspNative";
-const API_ROOT = "https://api.github.com";
 const RAW_ROOT = "https://raw.githubusercontent.com";
 const LOCK_NAME = "esp-native.lock.json";
 
@@ -1223,9 +1222,6 @@ public async getCatalog(): Promise<CatalogComponent[]> {
             : undefined;
     }
 
-    private async requestJson(url: string): Promise<unknown> {
-        return JSON.parse(await this.requestText(url));
-    }
 
     private async requestText(url: string): Promise<string> {
         return (await this.requestBuffer(url)).toString("utf8");
