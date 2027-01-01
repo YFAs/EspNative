@@ -987,7 +987,7 @@ private getBuildJobs(): {
         ).toFixed(2);
 
         void vscode.window.showInformationMessage(
-            `ESP Native build completed in ${duration} seconds.`
+            vscode.l10n.t("Build completed in {0} seconds.", duration)
         );
     }
 
