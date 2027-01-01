@@ -89,15 +89,15 @@ export class RustProjectManager implements vscode.Disposable {
     ): Promise<string> {
         const cargo = await this.cargoMetadata(root);
         const manifestPath = path.join(root, "Cargo.toml");
-        const package = cargo.packages.find(item =>
+        const rootPackage = cargo.packages.find(item =>
             path.resolve(item.manifest_path) === path.resolve(manifestPath)
         );
 
-        if (!package) {
+        if (!rootPackage) {
             throw new Error("Cargo workspace root package was not found.");
         }
 
-        const binaries = package.targets.filter(target =>
+        const binaries = rootPackage.targets.filter(target =>
             target.kind.includes("bin")
         );
 
