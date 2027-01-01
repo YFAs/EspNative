@@ -53,6 +53,7 @@ const tr: Record<string, string> = {
     "Flashing": "Firmware yükleniyor",
     "Cleaning": "Temizleniyor",
     "Browse Components": "Bileşenlere Göz At",
+    "Open Unified Marketplace": "Birleşik Mağazayı Aç",
     "Browse & Manage": "Göz At ve Yönet",
     "ESP-IDF SDK Versions": "ESP-IDF SDK Sürümleri",
     "Python Runtime Versions": "Python Çalışma Zamanı Sürümleri",
