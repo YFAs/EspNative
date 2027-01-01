@@ -56,6 +56,7 @@ export class CommandManager implements vscode.Disposable {
 
     private register(): void {
         this.command("espNative.setupEnvironment", () => this.setupEnvironment());
+        this.command("espNative.setupRustEnvironment", () => this.setupRustEnvironment());
         this.command("espNative.selectTarget", () => this.selectTarget());
         this.command("espNative.selectPort", () => this.selectPort());
         this.command("espNative.build", () => this.build());
@@ -353,6 +354,128 @@ private getBuildJobs(): {
                 }
             }
         );
+    }
+
+    private async setupRustEnvironment(): Promise<void> {
+        const rustupCheck = await this.runner.run({
+            command: process.platform === "win32" ? "rustup.exe" : "rustup",
+            args: ["--version"],
+            cwd: process.cwd(),
+            env: process.env,
+            maxOutputCharacters: 20_000
+        }).catch(() => undefined);
+
+        if (!rustupCheck || rustupCheck.exitCode !== 0) {
+            const action = await vscode.window.showErrorMessage(
+                "Rust is not installed. Install rustup from https://rustup.rs, restart VS Code, then run Rust Setup again.",
+                "Open rustup.rs"
+            );
+            if (action === "Open rustup.rs") {
+                await vscode.env.openExternal(
+                    vscode.Uri.parse("https://rustup.rs")
+                );
+            }
+            return;
+        }
+
+        const answer = await vscode.window.showWarningMessage(
+            "Install or update the Espressif Rust toolchains, esp-generate and espflash? This can take several minutes and downloads compiler/tool packages.",
+            { modal: true },
+            "Install Rust Tools"
+        );
+
+        if (answer !== "Install Rust Tools") {
+            return;
+        }
+
+        const steps: Array<{ command: string; args: string[]; label: string }> = [
+            {
+                command: process.platform === "win32" ? "cargo.exe" : "cargo",
+                args: ["install", "espup", "--locked"],
+                label: "Installing espup"
+            },
+            {
+                command: process.platform === "win32" ? "espup.exe" : "espup",
+                args: ["install"],
+                label: "Installing Xtensa and RISC-V toolchains"
+            },
+            {
+                command: process.platform === "win32" ? "rustup.exe" : "rustup",
+                args: ["target", "add", "--toolchain", "stable", "riscv32imc-unknown-none-elf"],
+                label: "Installing ESP32-C3 Rust target"
+            },
+            {
+                command: process.platform === "win32" ? "cargo.exe" : "cargo",
+                args: ["install", "esp-generate", "--locked"],
+                label: "Installing esp-generate"
+            },
+            {
+                command: process.platform === "win32" ? "cargo.exe" : "cargo",
+                args: ["install", "espflash", "--locked"],
+                label: "Installing espflash"
+            }
+        ];
+
+        const tokenSource = new vscode.CancellationTokenSource();
+        try {
+            await vscode.window.withProgress(
+                {
+                    location: vscode.ProgressLocation.Notification,
+                    title: "ESP Native: Rust Toolchain Setup",
+                    cancellable: true
+                },
+                async (progress, token) => {
+                    const subscription = token.onCancellationRequested(
+                        () => tokenSource.cancel()
+                    );
+                    try {
+                        for (let index = 0; index < steps.length; index++) {
+                            const step = steps[index];
+                            if (tokenSource.token.isCancellationRequested) {
+                                throw new Error("Rust setup cancelled.");
+                            }
+
+                            progress.report({
+                                increment: 100 / steps.length,
+                                message: step.label
+                            });
+                            this.output.appendLine(
+                                `\n[RUST SETUP] ${step.label}`
+                            );
+
+                            const result = await this.runner.run({
+                                command: step.command,
+                                args: step.args,
+                                cwd: process.env.USERPROFILE ?? process.cwd(),
+                                env: process.env,
+                                cancellationToken: tokenSource.token,
+                                maxOutputCharacters: 1_000_000,
+                                onOutput: (_stream, data) => this.output.append(data)
+                            });
+
+                            if (result.exitCode !== 0) {
+                                throw new Error(
+                                    `${step.label} failed with exit code ${result.exitCode}. See ESP Native output.`
+                                );
+                            }
+                        }
+                    } finally {
+                        subscription.dispose();
+                    }
+                }
+            );
+        } finally {
+            tokenSource.dispose();
+        }
+
+        const restart = await vscode.window.showInformationMessage(
+            "Rust toolchain setup completed. Restart VS Code so the new Xtensa toolchain environment is loaded.",
+            "Restart VS Code"
+        );
+
+        if (restart === "Restart VS Code") {
+            await vscode.commands.executeCommand("workbench.action.reloadWindow");
+        }
     }
 
     // ---------------------------------------------------------
