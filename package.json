@@ -19,7 +19,8 @@
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "vscode:prepublish": "npm run compile"
+    "vscode:prepublish": "npm run compile",
+    "cli": "node ./out/cli.js"
   },
   "contributes": {
     "viewsContainers": {
@@ -243,5 +244,8 @@
     "@types/node": "^22.20.8",
     "@types/vscode": "^1.95.0",
     "typescript": "^5.7.2"
+  },
+  "bin": {
+    "espnative": "./out/cli.js"
   }
 }
