@@ -128,7 +128,7 @@ export class CommandManager implements vscode.Disposable {
         const folder = vscode.workspace.workspaceFolders?.[0];
 
         if (!folder) {
-            throw new Error("Open an ESP-IDF project folder first.");
+            throw new Error(vscode.l10n.t("Open an ESP Native project folder first."));
         }
 
         return folder.uri.fsPath;
@@ -169,24 +169,24 @@ private getBuildDirectory(): string {
         const selected = await vscode.window.showQuickPick(
             [
                 {
-                    label: "Automatic",
-                    description: "Calculate jobs according to CPU and available RAM.",
+                    label: vscode.l10n.t("Automatic"),
+                    description: vscode.l10n.t("Calculate jobs according to CPU and available RAM."),
                     value: "automatic" as const
                 },
                 {
-                    label: "Manual",
-                    description: "Specify the number of parallel build jobs.",
+                    label: vscode.l10n.t("Manual"),
+                    description: vscode.l10n.t("Specify the number of parallel build jobs."),
                     value: "manual" as const
                 },
                 {
-                    label: "Turbo",
-                    description: "Maximum CPU parallelism with an aggressive RAM budget.",
+                    label: vscode.l10n.t("Turbo"),
+                    description: vscode.l10n.t("Maximum CPU parallelism with an aggressive RAM budget."),
                     value: "turbo" as const
                 }
             ],
             {
-                title: "Build Configuration",
-                placeHolder: "Select build parallelism mode",
+                title: vscode.l10n.t("Build Configuration"),
+                placeHolder: vscode.l10n.t("Select build parallelism mode"),
                 matchOnDescription: true
             }
         );
@@ -203,7 +203,7 @@ private getBuildDirectory(): string {
             );
 
             void vscode.window.showInformationMessage(
-                "Build mode set to Automatic."
+                vscode.l10n.t("Build mode set to Automatic.")
             );
 
             return;
@@ -217,7 +217,7 @@ private getBuildDirectory(): string {
     );
 
     void vscode.window.showInformationMessage(
-        "Build mode set to Turbo."
+        vscode.l10n.t("Build mode set to Turbo.")
     );
 
     return;
@@ -226,18 +226,18 @@ private getBuildDirectory(): string {
         const currentJobs = config.get<number>("buildJobs", 4);
 
         const input = await vscode.window.showInputBox({
-            title: "Manual Build Jobs",
-            prompt: "Enter the number of parallel build jobs (1–64).",
+            title: vscode.l10n.t("Manual Build Jobs"),
+            prompt: vscode.l10n.t("Enter the number of parallel build jobs (1–64)."),
             value: String(currentJobs),
             validateInput: value => {
                 if (!/^\d+$/.test(value.trim())) {
-                    return "Enter a whole number between 1 and 64.";
+                    return vscode.l10n.t("Enter a whole number between 1 and 64.");
                 }
 
                 const jobs = Number(value);
 
                 if (jobs < 1 || jobs > 64) {
-                    return "Enter a number between 1 and 64.";
+                    return vscode.l10n.t("Enter a number between 1 and 64.");
                 }
 
                 return undefined;
@@ -263,7 +263,7 @@ private getBuildDirectory(): string {
         );
 
         void vscode.window.showInformationMessage(
-            `Build mode set to Manual (${jobs} jobs).`
+            vscode.l10n.t("Build mode set to Manual ({0} jobs).", jobs)
         );
     }
 
@@ -307,7 +307,7 @@ private getBuildJobs(): {
         manualJobs > 64
     ) {
         throw new Error(
-            "Invalid manual build job count. Expected a whole number between 1 and 64."
+            vscode.l10n.t("Invalid manual build job count. Expected a whole number between 1 and 64.")
         );
     }
 
@@ -338,7 +338,7 @@ private getBuildJobs(): {
 
         if (!idfPath || !toolsPath || !pythonEnvPath) {
             throw new Error(
-                "Configure espNative.idfPath, espNative.toolsPath and espNative.pythonEnvPath in Settings."
+                vscode.l10n.t("Configure espNative.idfPath, espNative.toolsPath and espNative.pythonEnvPath in Settings.")
             );
         }
 
@@ -347,7 +347,7 @@ private getBuildJobs(): {
         await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
-                title: "Setting up ESP-IDF 6.1.1 environment",
+                title: vscode.l10n.t("Setting up ESP-IDF 6.1.1 environment"),
                 cancellable: true
             },
             async (_progress, token) => {
@@ -374,11 +374,11 @@ private getBuildJobs(): {
                     this.status.setEnvironment(state.ready);
 
                     this.output.appendLine(
-                        "ESP-IDF environment setup completed."
+                        vscode.l10n.t("ESP-IDF environment setup completed.")
                     );
 
                     void vscode.window.showInformationMessage(
-                        "ESP-IDF environment is ready."
+                        vscode.l10n.t("ESP-IDF environment is ready.")
                     );
                 } finally {
                     subscription.dispose();
@@ -645,7 +645,7 @@ private getBuildJobs(): {
                 { label: "ESP32-C3", value: "esp32c3" }
             ],
             {
-                title: "Select ESP target"
+                title: vscode.l10n.t("Select ESP target")
             }
         );
 
@@ -664,7 +664,7 @@ private getBuildJobs(): {
         this.status.setTarget(target);
 
         void vscode.window.showInformationMessage(
-            `Target set to ${target}.`
+            vscode.l10n.t("Target set to {0}.", target)
         );
     }
 
@@ -684,7 +684,7 @@ private getBuildJobs(): {
         this.status.setPort(port);
 
         void vscode.window.showInformationMessage(
-            `Serial port selected: ${port}`
+            vscode.l10n.t("Serial port selected: {0}", port)
         );
     }
 
@@ -702,7 +702,7 @@ private getBuildJobs(): {
             !state.variables
         ) {
             throw new Error(
-                "ESP-IDF environment is not ready. Run Setup Environment first."
+                vscode.l10n.t("ESP-IDF environment is not ready. Run Setup ESP-IDF first.")
             );
         }
 
@@ -842,7 +842,7 @@ private getBuildJobs(): {
         }
 
         if (token?.isCancellationRequested) {
-            throw new Error("Build cancelled before launch.");
+            throw new Error(vscode.l10n.t("Build cancelled before launch."));
         }
 
         this.status.setActivity("Building");
@@ -878,7 +878,7 @@ private getBuildJobs(): {
 
             if (result.exitCode !== 0) {
                 throw new Error(
-                    `Ninja build failed with exit code ${result.exitCode}. See ESP Native output.`
+                    vscode.l10n.t("Ninja build failed with exit code {0}. See Output: ESP Native.", result.exitCode)
                 );
             }
         } finally {
@@ -958,7 +958,7 @@ private getBuildJobs(): {
 
             if (result.exitCode !== 0) {
                 throw new Error(
-                    `${label} failed with exit code ${result.exitCode}. See ESP Native output.`
+                    vscode.l10n.t("{0} failed with exit code {1}. See Output: ESP Native.", label, result.exitCode)
                 );
             }
         } finally {
@@ -1000,7 +1000,7 @@ private getBuildJobs(): {
             this.config().get<string>("port", "");
 
         if (!port) {
-            throw new Error("Select a serial port first.");
+            throw new Error(vscode.l10n.t("Select a serial port first."));
         }
 
         SecurityValidator.validateSerialPort(port);
@@ -1011,7 +1011,7 @@ private getBuildJobs(): {
         if (await this.rustProjects.isEspHalProject(root)) {
             await this.rustProjects.flash(root, port, baudRate);
             void vscode.window.showInformationMessage(
-                "ESP-HAL firmware flashed successfully."
+                vscode.l10n.t("ESP-HAL firmware flashed successfully.")
             );
             return;
         }
@@ -1024,7 +1024,7 @@ private getBuildJobs(): {
         );
 
         void vscode.window.showInformationMessage(
-            "ESP-IDF firmware flashed successfully."
+            vscode.l10n.t("ESP-IDF firmware flashed successfully.")
         );
     }
 
@@ -1083,7 +1083,7 @@ private getBuildJobs(): {
 
     private async clean(): Promise<void> {
         const answer = await vscode.window.showWarningMessage(
-            "Remove generated build files for this workspace?",
+            vscode.l10n.t("Remove generated build files for this workspace?"),
             {
                 modal: true
             },
@@ -1106,7 +1106,7 @@ private getBuildJobs(): {
         }
 
         void vscode.window.showInformationMessage(
-            "Build artifacts cleaned."
+            vscode.l10n.t("Build artifacts cleaned.")
         );
     }
 
@@ -1129,11 +1129,11 @@ private getBuildJobs(): {
 
             if (report.healthy) {
                 void vscode.window.showInformationMessage(
-                    "ESP Native Rust Doctor: all required checks passed."
+                    vscode.l10n.t("ESP Native Rust Doctor: all required checks passed.")
                 );
             } else {
                 void vscode.window.showWarningMessage(
-                    "ESP Native Rust Doctor found missing tools. See Output: ESP Native."
+                    vscode.l10n.t("ESP Native Rust Doctor found missing tools. See Output: ESP Native.")
                 );
             }
             return;
@@ -1152,11 +1152,11 @@ private getBuildJobs(): {
 
         if (report.healthy) {
             void vscode.window.showInformationMessage(
-                "ESP Native Doctor: all required checks passed."
+                vscode.l10n.t("ESP Native Doctor: all required checks passed.")
             );
         } else {
             void vscode.window.showWarningMessage(
-                "ESP Native Doctor found environment problems. See Output: ESP Native."
+                vscode.l10n.t("ESP Native Doctor found environment problems. See Output: ESP Native.")
             );
         }
     }
