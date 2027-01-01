@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { access, readFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import * as vscode from "vscode";
 import { ProcessRunner } from "../core/ProcessRunner";
 
@@ -55,6 +55,62 @@ export class RustProjectManager implements vscode.Disposable {
 
     public async isEspHalProject(root: string): Promise<boolean> {
         return (await this.readProjectMetadata(root))?.framework === "esphal";
+    }
+
+    public async configureWorkspace(root: string): Promise<boolean> {
+        const metadata = await this.readProjectMetadata(root);
+        if (metadata?.framework !== "esphal") return false;
+
+        const vscodeDirectory = path.join(root, ".vscode");
+        const settingsPath = path.join(vscodeDirectory, "settings.json");
+        let settings: Record<string, unknown> = {};
+
+        try {
+            settings = JSON.parse(await readFile(settingsPath, "utf8")) as Record<string, unknown>;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+                this.output.appendLine(
+                    "[RUST ANALYZER] Existing .vscode/settings.json is invalid JSON; IntelliSense settings were not changed."
+                );
+                return false;
+            }
+        }
+
+        const target = this.targetTriple(metadata.target);
+        const toolchain = metadata.target === "esp32s3" ? "esp" : "stable";
+        let changed = false;
+
+        if (settings["rust-analyzer.cargo.target"] !== target) {
+            settings["rust-analyzer.cargo.target"] = target;
+            changed = true;
+        }
+
+        if (!settings["rust-analyzer.cargo.targetDir"]) {
+            settings["rust-analyzer.cargo.targetDir"] = "target/rust-analyzer";
+            changed = true;
+        }
+
+        const currentExtraEnv = settings["rust-analyzer.cargo.extraEnv"];
+        const extraEnv = currentExtraEnv &&
+            typeof currentExtraEnv === "object" &&
+            !Array.isArray(currentExtraEnv)
+            ? { ...(currentExtraEnv as Record<string, unknown>) }
+            : {};
+
+        if (extraEnv["RUSTUP_TOOLCHAIN"] !== toolchain) {
+            extraEnv["RUSTUP_TOOLCHAIN"] = toolchain;
+            settings["rust-analyzer.cargo.extraEnv"] = extraEnv;
+            changed = true;
+        }
+
+        if (!changed) return false;
+
+        await mkdir(vscodeDirectory, { recursive: true });
+        await writeFile(settingsPath, JSON.stringify(settings, null, 2) + "\n", "utf8");
+        this.output.appendLine(
+            `[RUST ANALYZER] Configured ${target} with Rust toolchain ${toolchain}.`
+        );
+        return true;
     }
 
     private targetTriple(target: EspNativeProjectMetadata["target"]): string {
