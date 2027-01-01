@@ -50,6 +50,10 @@
     },
     "commands": [
       {
+        "command": "espNative.openMarketplace",
+        "title": "%espNative.command.openMarketplace%"
+      },
+      {
         "command": "espNative.createProject",
         "title": "%espNative.command.createProject%"
       },
