@@ -8,6 +8,7 @@ import { EspNativeViewProvider } from "./views/EspNativeViewProvider";
 import { ComponentMarketplace } from "./component-manager/ComponentMarketplace";
 import { ComponentCommands } from "./component-manager/ComponentCommands";
 import { ComponentViewProvider } from "./views/ComponentViewProvider";
+import { ProjectCreationManager } from "./project/ProjectCreationManager";
 
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel("ESP Native");
@@ -15,6 +16,8 @@ export function activate(context: vscode.ExtensionContext): void {
     const environment = new EnvironmentManager(runner);
     const serial = new SerialManager();
     const status = new StatusBarManager();
+
+    const projectCreation = new ProjectCreationManager(runner, output);
 
     const commands = new CommandManager(
         runner,
@@ -74,6 +77,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     context.subscriptions.push(
         output,
+        projectCreation,
         commands,
         componentCommands,
         componentViewProvider,
