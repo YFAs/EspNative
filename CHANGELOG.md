@@ -8,6 +8,7 @@
 - Added per-file component SHA-256 verification alongside existing Git blob SHA-1 checks for install, update, README preview and legacy lock migration.
 - Before ESP-IDF-managed tool installation/activation, verify the local `tools/tools.json` against the original Espressif file pinned to the official SDK tag; pass the original upstream SHA-256 and file size to the official `idf_tools.py` installer for archive verification.
 - Kept upstream binaries and installers outside the ESP Native repository; the central catalog controls discovery and policy only.
+- Restricted Python runtime choices to official python.org feed entries that publish SHA-256 hashes; installation uses the exact feed package ID so the official manager checks the downloaded archive against that digest.
 
 ## Unreleased — environment tools marketplace (2027-01-01)
 
