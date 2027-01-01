@@ -161,25 +161,7 @@ export class ProjectCreationManager implements vscode.Disposable {
             }
 
             runtime = selectedRuntime.value;
-        } else {
-            const confirmed = await vscode.window.showQuickPick(
-                [
-                    {
-                        label: "FreeRTOS",
-                        description: vscode.l10n.t("Standard ESP-IDF runtime"),
-                        value: true
-                    }
-                ],
-                {
-                    title: vscode.l10n.t("ESP-IDF Runtime"),
-                    placeHolder: vscode.l10n.t("ESP-IDF uses FreeRTOS")
-                }
-            );
-
-            if (!confirmed) {
-                return undefined;
-            }
-        }
+        // ESP-IDF always uses FreeRTOS; no extra runtime prompt is needed.
 
         const name = await vscode.window.showInputBox({
             title: vscode.l10n.t("Project Name"),
