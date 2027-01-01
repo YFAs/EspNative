@@ -397,7 +397,7 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
                 await mkdir(path.dirname(target), { recursive: true });
                 const result = await this.runner.run({
                     command: manager.command,
-                    args: ["install", "--target=" + target, selected.tag],
+                    args: ["install", "--source=https://www.python.org/ftp/python/index-windows.json", "--target=" + target, selected.tag],
                     cwd: parent,
                     env: { ...process.env },
                     cancellationToken: token,
@@ -426,7 +426,7 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         for (const command of commands) {
             const result = await this.runner.run({
                 command,
-                args: ["list", "--online", "--format=json"],
+                args: ["list", "--online", "--source=https://www.python.org/ftp/python/index-windows.json", "--format=json"],
                 cwd: process.env.USERPROFILE ?? process.cwd(),
                 env: { ...process.env },
                 maxOutputCharacters: 200_000
