@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 export interface MarketplaceVersionPolicy {
     readonly allowedVersions: readonly string[];
     readonly deniedVersions: readonly string[];
@@ -197,10 +195,6 @@ export async function loadMarketplaceRegistry(): Promise<MarketplaceRegistrySnap
 
     const content = await rawResponse.text();
     const registry = validateRegistry(JSON.parse(content));
-    const digest = createHash("sha256").update(content, "utf8").digest("hex");
-    if (!/^[a-f0-9]{64}$/.test(digest)) {
-        throw new Error("Marketplace catalog SHA-256 calculation failed.");
-    }
 
     return { commit: commitData.sha, registry };
 }
