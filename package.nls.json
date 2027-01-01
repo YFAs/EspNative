@@ -38,5 +38,7 @@
   "espNative.settings.buildDirectory.description": "Build directory relative to the workspace root.",
   "espNative.settings.installTools.description": "Install ESP-IDF tools for ESP32-S3 and ESP32-C3 during setup.",
   "espNative.settings.buildStorageMode.description": "Select the build storage backend.",
-  "espNative.settings.framework.description": "Project framework detected or selected by ESP Native."
+  "espNative.settings.framework.description": "Project framework detected or selected by ESP Native.",
+  "espNative.view.workspace": "Workspace",
+  "espNative.command.refreshWorkspace": "ESP Native: Refresh Workspace Files"
 }
