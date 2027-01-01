@@ -56,7 +56,10 @@ export function activate(context: vscode.ExtensionContext): void {
     );
     const openMarketplace = vscode.commands.registerCommand(
         "espNative.openMarketplace",
-        async () => vscode.commands.executeCommand("workbench.view.extension.espNative")
+        async () => {
+            await vscode.commands.executeCommand("workbench.view.extension.espNative");
+            await vscode.commands.executeCommand("workbench.action.focusView", "espNative.components");
+        }
     );
     const refreshView = vscode.commands.registerCommand(
         "espNative.refreshView", () => viewProvider.refresh()
