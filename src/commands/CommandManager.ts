@@ -398,9 +398,9 @@ private getBuildJobs(): {
             cargoHome,
             rustupHome,
             bin: path.join(cargoHome, "bin"),
-            cargo: process.platform === "win32" ? path.join(cargoHome, "bin", "cargo.exe") : "cargo",
-            rustup: process.platform === "win32" ? path.join(cargoHome, "bin", "rustup.exe") : "rustup",
-            rustc: process.platform === "win32" ? path.join(cargoHome, "bin", "rustc.exe") : "rustc",
+            cargo: path.join(cargoHome, "bin", `cargo${extension}`),
+            rustup: path.join(cargoHome, "bin", `rustup${extension}`),
+            rustc: path.join(cargoHome, "bin", `rustc${extension}`),
             espup: path.join(cargoHome, "bin", `espup${extension}`),
             espGenerate: path.join(cargoHome, "bin", `esp-generate${extension}`),
             espflash: path.join(cargoHome, "bin", `espflash${extension}`),
@@ -517,7 +517,7 @@ private getBuildJobs(): {
         if (!xtensaInstalled) {
             steps.push({
                 label: vscode.l10n.t("Installing ESP32-S3 Xtensa toolchain"),
-                command: process.platform === "win32" ? paths.espup : "espup",
+                command: paths.espup,
                 args: ["install"]
             });
         }
