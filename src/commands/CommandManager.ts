@@ -959,12 +959,34 @@ private getBuildJobs(): {
     // ---------------------------------------------------------
 
     private async doctor(): Promise<void> {
+        const root = this.workspaceRoot();
+        const isEspHal = await this.rustProjects.isEspHalProject(root);
+
+        if (isEspHal) {
+            const report = await this.rustProjects.doctor(root);
+            this.output.appendLine("\nESP Native Rust Doctor");
+            for (const check of report.checks) {
+                this.output.appendLine(
+                    `${check.passed ? "[PASS]" : "[FAIL]"} ${check.name}: ${check.detail}`
+                );
+            }
+
+            if (report.healthy) {
+                void vscode.window.showInformationMessage(
+                    "ESP Native Rust Doctor: all required checks passed."
+                );
+            } else {
+                void vscode.window.showWarningMessage(
+                    "ESP Native Rust Doctor found missing tools. See Output: ESP Native."
+                );
+            }
+            return;
+        }
+
         const report = await this.environment.doctor();
 
         this.output.appendLine("\nESP Native Doctor");
-        this.output.appendLine(
-            `Timestamp: ${report.timestamp}`
-        );
+        this.output.appendLine(`Timestamp: ${report.timestamp}`);
 
         for (const check of report.checks) {
             this.output.appendLine(
