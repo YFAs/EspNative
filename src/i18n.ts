@@ -1,0 +1,58 @@
+import * as vscode from "vscode";
+
+const tr: Record<string, string> = {
+    "Quick Actions": "Hızlı İşlemler",
+    "Build": "Derle",
+    "Compile firmware": "Firmware'i derle",
+    "Build, Flash & Monitor": "Derle, Yükle ve İzle",
+    "Run the complete device workflow": "Tüm cihaz akışını çalıştır",
+    "Project": "Proje",
+    "No project open": "Proje açık değil",
+    "Open workspace": "Çalışma alanını aç",
+    "Framework": "Altyapı",
+    "Target chip": "Hedef yonga",
+    "Create New Project": "Yeni Proje Oluştur",
+    "Select Target": "Hedefi Seç",
+    "Device": "Cihaz",
+    "No serial port selected": "Seri port seçilmedi",
+    "Serial port": "Seri port",
+    "Select Serial Port": "Seri Portu Seç",
+    "Flash Firmware": "Firmware Yükle",
+    "Serial Monitor": "Seri Monitör",
+    "Environment": "Ortam",
+    "Rust toolchain": "Rust araç zinciri",
+    "ESP-IDF ready": "ESP-IDF hazır",
+    "ESP-IDF not configured": "ESP-IDF yapılandırılmadı",
+    "Rust tools": "Rust araçları",
+    "Toolchain status": "Araç zinciri durumu",
+    "Check / Install Rust Tools": "Rust Araçlarını Kontrol Et / Kur",
+    "Setup ESP-IDF": "ESP-IDF Ortamını Kur",
+    "Run Diagnostics": "Tanılamayı Çalıştır",
+    "Advanced": "Gelişmiş",
+    "Clean Build": "Derleme Dosyalarını Temizle",
+    "Build Configuration": "Derleme Yapılandırması",
+    "Open Settings": "Ayarları Aç",
+    "Workspace Files": "Çalışma Alanı Dosyaları",
+    "No workspace folder is open": "Çalışma alanı klasörü açık değil",
+    "Refresh Files": "Dosyaları Yenile",
+    "Language": "Dil",
+    "English": "İngilizce",
+    "Turkish": "Türkçe",
+    "System": "Sistem",
+    "ESP-HAL · Rust": "ESP-HAL · Rust",
+    "ESP-IDF · C/C++": "ESP-IDF · C/C++"
+};
+
+export function t(message: string): string {
+    const language = vscode.workspace
+        .getConfiguration("espNative")
+        .get<string>("language", "en");
+
+    if (language === "tr") {
+        return tr[message] ?? message;
+    }
+    if (language === "system") {
+        return vscode.l10n.t(message);
+    }
+    return message;
+}
