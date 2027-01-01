@@ -28,7 +28,7 @@ export function activate(context: vscode.ExtensionContext): void {
         runner, environment, status, output
     );
     const componentMarketplace = new ComponentMarketplace();
-    const componentViewProvider = new ComponentViewProvider(componentMarketplace);
+    const componentViewProvider = new ComponentViewProvider(componentMarketplace, environmentToolsMarketplace);
     const componentCommands = new ComponentCommands(
         componentMarketplace,
         () => componentViewProvider.refresh(),
@@ -54,6 +54,10 @@ export function activate(context: vscode.ExtensionContext): void {
             "workbench.action.openSettings", "@ext:local.esp-native"
         )
     );
+    const openMarketplace = vscode.commands.registerCommand(
+        "espNative.openMarketplace",
+        async () => vscode.commands.executeCommand("workbench.view.extension.espNative")
+    );
     const refreshView = vscode.commands.registerCommand(
         "espNative.refreshView", () => viewProvider.refresh()
     );
@@ -65,7 +69,7 @@ export function activate(context: vscode.ExtensionContext): void {
         output, projectCreation, commands, environmentToolsMarketplace, componentCommands,
         componentViewProvider, componentTreeView, serial, status,
         viewProvider, treeView, workspaceProvider, workspaceTreeView,
-        openSettings, refreshView, refreshWorkspace
+        openSettings, openMarketplace, refreshView, refreshWorkspace
     );
 
     const config = vscode.workspace.getConfiguration("espNative");
