@@ -1,10 +1,18 @@
 import * as vscode from "vscode";
+import { t } from "../i18n";
 
 export class StatusBarManager implements vscode.Disposable {
     private readonly target: vscode.StatusBarItem;
     private readonly port: vscode.StatusBarItem;
     private readonly environment: vscode.StatusBarItem;
     private readonly activity: vscode.StatusBarItem;
+    private readonly configListener: vscode.Disposable;
+
+    private targetValue = "esp32s3";
+    private portValue?: string;
+    private ready = false;
+    private framework: "espidf" | "esphal" = "espidf";
+    private activityValue = "Idle";
 
     public constructor() {
         this.target = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
@@ -14,53 +22,67 @@ export class StatusBarManager implements vscode.Disposable {
 
         this.target.command = "espNative.selectTarget";
         this.port.command = "espNative.selectPort";
-        this.target.tooltip = vscode.l10n.t("Select ESP target");
-        this.port.tooltip = vscode.l10n.t("Select serial port");
+        this.configListener = vscode.workspace.onDidChangeConfiguration(event => {
+            if (event.affectsConfiguration("espNative.language")) this.refreshLabels();
+        });
+
         this.target.show();
         this.port.show();
         this.environment.show();
-        this.activity.show();
-        this.setTarget("esp32s3");
-        this.setPort(undefined);
-        this.setEnvironment(false);
+        this.refreshLabels();
         this.setActivity("Idle");
     }
 
+    private refreshLabels(): void {
+        this.target.tooltip = t("Select ESP target");
+        this.port.tooltip = t("Select serial port");
+        this.target.text = `$(circuit-board) ${this.targetValue}`;
+        this.port.text = `$(plug) ${this.portValue ?? t("No Port")}`;
+
+        if (this.framework === "esphal") {
+            this.environment.text = this.ready
+                ? `$(check) ${t("Rust Ready")}`
+                : `$(warning) ${t("Rust Not Ready")}`;
+        } else {
+            this.environment.text = this.ready
+                ? `$(check) ${t("IDF Ready")}`
+                : `$(warning) ${t("IDF Not Ready")}`;
+        }
+
+        if (this.activityValue === "Idle") {
+            this.activity.hide();
+        } else {
+            this.activity.text = `$(sync~spin) ${t(this.activityValue)}`;
+            this.activity.show();
+        }
+    }
+
     public setTarget(target: string): void {
-        this.target.text = `$(circuit-board) ${target}`;
+        this.targetValue = target;
+        this.refreshLabels();
     }
 
     public setPort(port?: string): void {
-        this.port.text = `$(plug) ${port ?? vscode.l10n.t("No Port")}`;
+        this.portValue = port;
+        this.refreshLabels();
     }
 
     public setEnvironment(
         ready: boolean,
         framework: "espidf" | "esphal" = "espidf"
     ): void {
-        if (framework === "esphal") {
-            this.environment.text = ready
-                ? `$(check) ${vscode.l10n.t("Rust Ready")}`
-                : `$(warning) ${vscode.l10n.t("Rust Not Ready")}`;
-            return;
-        }
-
-        this.environment.text = ready
-            ? `$(check) ${vscode.l10n.t("IDF Ready")}`
-            : `$(warning) ${vscode.l10n.t("IDF Not Ready")}`;
+        this.ready = ready;
+        this.framework = framework;
+        this.refreshLabels();
     }
 
     public setActivity(activity: string): void {
-        if (activity === "Idle") {
-            this.activity.hide();
-            return;
-        }
-
-        this.activity.text = `$(sync~spin) ${vscode.l10n.t(activity)}`;
-        this.activity.show();
+        this.activityValue = activity;
+        this.refreshLabels();
     }
 
     public dispose(): void {
+        this.configListener.dispose();
         this.target.dispose();
         this.port.dispose();
         this.environment.dispose();
