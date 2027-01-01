@@ -226,5 +226,11 @@
   "Building": "Derleniyor",
   "Flashing": "Firmware Yükleniyor",
   "Cleaning": "Temizleniyor",
-  "ESP Native: Building": "ESP Native: Derleniyor"
+  "ESP Native: Building": "ESP Native: Derleniyor",
+  "Bare-metal": "Bare-metal",
+  "Embassy async": "Embassy Asenkron",
+  "Environment setup cancelled.": "Ortam kurulumu iptal edildi.",
+  "ESP-IDF Python virtual environment is invalid.": "ESP-IDF Python sanal ortamı geçersiz.",
+  "Environment setup completed with errors:\n{0}": "Ortam kurulumu hatalarla tamamlandı:\n{0}",
+  "Environment is not configured. Run Setup ESP-IDF first.": "Ortam yapılandırılmadı. Önce ESP-IDF kurulumunu çalıştırın."
 }
