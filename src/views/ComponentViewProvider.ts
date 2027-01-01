@@ -104,7 +104,7 @@ export class ComponentViewProvider
             : installed.length > 0
                 ? installed.map(component => this.createInstalledNode(component))
                 : [{
-                    label: workspace ? "No components installed" : vscode.l10n.t("Open an ESP-IDF project"),
+                    label: workspace ? vscode.l10n.t("No components installed") : vscode.l10n.t("Open an ESP-IDF project"),
                     kind: "action",
                     icon: "info"
                 }];
