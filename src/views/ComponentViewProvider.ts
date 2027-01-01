@@ -232,7 +232,7 @@ export class ComponentViewProvider
                 {
                     label: t("Manage Versions"),
                     kind: "action",
-                    icon: "arrow-left-right",
+                    icon: "arrow-swap",
                     command: "espNative.browseEnvironmentTools",
                     arguments: toolName ? [commandCategory, toolName] : [commandCategory]
                 },
