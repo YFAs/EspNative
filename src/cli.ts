@@ -173,7 +173,7 @@ async function createEspIdfProject(
 
     await writeFile(
         path.join(destination, ".vscode", "settings.json"),
-        JSON.stringify({ "espNative.target": target }, null, 2) + "\n",
+        JSON.stringify({ "espNative.framework": "espidf", "espNative.target": target }, null, 2) + "\n",
         "utf8"
     );
 
