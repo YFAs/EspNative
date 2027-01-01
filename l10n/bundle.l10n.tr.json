@@ -225,5 +225,6 @@
   "Building Rust": "Rust Derleniyor",
   "Building": "Derleniyor",
   "Flashing": "Firmware Yükleniyor",
-  "Cleaning": "Temizleniyor"
+  "Cleaning": "Temizleniyor",
+  "ESP Native: Building": "ESP Native: Derleniyor"
 }
