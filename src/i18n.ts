@@ -40,7 +40,7 @@ const tr: Record<string, string> = {
     "Turkish": "Türkçe",
     "System": "Sistem",
     "ESP-HAL · Rust": "ESP-HAL · Rust",
-    "ESP-IDF · C/C++": "ESP-IDF · C/C++"
+    "ESP-IDF · C/C++": "ESP-IDF · C/C++",
     "Browse Components": "Bileşenlere Göz At",
     "Check for Updates": "Güncellemeleri Denetle",
     "Update All Components": "Tüm Bileşenleri Güncelle",
