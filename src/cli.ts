@@ -122,6 +122,25 @@ async function writeMetadata(
         }, null, 2) + "\n",
         "utf8"
     );
+
+    const vscodeDirectory = path.join(destination, ".vscode");
+    await mkdir(vscodeDirectory, { recursive: true });
+    const settingsPath = path.join(vscodeDirectory, "settings.json");
+    let settings: Record<string, unknown> = {};
+    try {
+        settings = JSON.parse(await readFile(settingsPath, "utf8")) as Record<string, unknown>;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            throw new Error("Existing .vscode/settings.json is invalid JSON; refusing to overwrite it.");
+        }
+    }
+    settings["espNative.framework"] = framework;
+    settings["espNative.target"] = target;
+    await writeFile(
+        settingsPath,
+        JSON.stringify(settings, null, 2) + "\n",
+        "utf8"
+    );
 }
 
 async function createEspIdfProject(
