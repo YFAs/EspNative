@@ -129,8 +129,8 @@ export class EspNativeViewProvider
                         command: framework === "esphal"
                             ? "espNative.setupRustEnvironment"
                             : "espNative.setupEnvironment" },
-                    { label: t("Environment Tools Marketplace"), kind: "action",
-                        icon: "package", command: "espNative.browseEnvironmentTools" },
+                    { label: t("Open Unified Marketplace"), kind: "action",
+                        icon: "package", command: "espNative.openMarketplace" },
                     { label: t("Run Diagnostics"), kind: "action",
                         icon: "stethoscope", command: "espNative.doctor" }
                 ]
