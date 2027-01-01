@@ -56,16 +56,19 @@ const tr: Record<string, string> = {
     "{0} saved": "{0} kayıtlı sürüm",
 };
 
-export function t(message: string): string {
+export function t(message: string, ...args: Array<string | number>): string {
     const language = vscode.workspace
         .getConfiguration("espNative")
         .get<string>("language", "en");
 
     if (language === "tr") {
-        return tr[message] ?? message;
+        const translated = tr[message] ?? message;
+        return translated.replace(/\\{(\\d+)\\}/g, (match, index: string) =>
+            args[Number(index)] === undefined ? match : String(args[Number(index)])
+        );
     }
     if (language === "system") {
-        return vscode.l10n.t(message);
+        return vscode.l10n.t(message, ...args);
     }
     return message;
 }
