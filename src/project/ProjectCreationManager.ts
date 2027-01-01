@@ -247,7 +247,7 @@ export class ProjectCreationManager implements vscode.Disposable {
             JSON.stringify({
                 "espNative.framework": selection.framework,
                 "espNative.target": selection.target
-            }, null, 2) + "\\n",
+            }, null, 2) + "\n",
             "utf8"
         );
     }
