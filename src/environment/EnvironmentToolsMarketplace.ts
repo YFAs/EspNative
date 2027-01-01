@@ -390,6 +390,11 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         const executable = path.join(target, "python.exe");
         const installed = await access(executable).then(() => true, () => false);
         if (!installed) {
+            this.output.appendLine(
+                "[CHECKSUM] Python package " + selected.id +
+                " from the official python.org index has SHA-256 " + selected.sha256 +
+                ". The official Python Install Manager will validate the package archive."
+            );
             const answer = await vscode.window.showWarningMessage(
                 vscode.l10n.t("Install Python {0} in the ESP Native runtimes folder? The existing Python installations will not be changed.", selected.version),
                 { modal: true },
@@ -429,7 +434,7 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         for (const command of commands) {
             const result = await this.runner.run({
                 command,
-                args: ["list", "--online", "--source=https://www.python.org/ftp/python/index-windows.json", "--format=json"],
+                args: ["list", "--online", "--one", "--source=https://www.python.org/ftp/python/index-windows.json", "--format=json"],
                 cwd: process.env.USERPROFILE ?? process.cwd(),
                 env: { ...process.env },
                 maxOutputCharacters: 200_000
