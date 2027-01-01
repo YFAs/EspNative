@@ -60,24 +60,37 @@ export class CommandManager implements vscode.Disposable {
             const folder = vscode.workspace.workspaceFolders?.[0];
             if (!folder) return;
 
-            void this.rustProjects.configureWorkspace(folder.uri.fsPath)
-                .then(changed => {
-                    if (!changed) return;
+            const root = folder.uri.fsPath;
+            void (async () => {
+                const metadata = await this.rustProjects.readProjectMetadata(root);
 
-                    const analyzer = vscode.extensions.getExtension("rust-lang.rust-analyzer");
-                    if (analyzer?.isActive) {
-                        void vscode.commands.executeCommand("rust-analyzer.restart")
-                            .then(
-                                () => this.output.appendLine("[RUST ANALYZER] Restarted with ESP-HAL project settings."),
-                                error => this.output.appendLine(`[RUST ANALYZER] Restart was unavailable: ${String(error)}`)
-                            );
-                    }
-                })
-                .catch(error => {
-                    this.output.appendLine(
-                        `[RUST ANALYZER] Workspace configuration failed: ${error instanceof Error ? error.message : String(error)}`
+                if (metadata?.framework === "esphal") {
+                    this.status.setEnvironment(false, "esphal");
+                    const report = await this.rustProjects.doctor(root);
+                    this.status.setEnvironment(report.healthy, "esphal");
+                } else {
+                    this.status.setEnvironment(
+                        this.environment.getState()?.ready === true,
+                        "espidf"
                     );
-                });
+                }
+
+                const changed = await this.rustProjects.configureWorkspace(root);
+                if (!changed) return;
+
+                const analyzer = vscode.extensions.getExtension("rust-lang.rust-analyzer");
+                if (analyzer?.isActive) {
+                    void vscode.commands.executeCommand("rust-analyzer.restart")
+                        .then(
+                            () => this.output.appendLine("[RUST ANALYZER] Restarted with ESP-HAL project settings."),
+                            error => this.output.appendLine(`[RUST ANALYZER] Restart was unavailable: ${String(error)}`)
+                        );
+                }
+            })().catch(error => {
+                this.output.appendLine(
+                    `[RUST ANALYZER] Workspace initialization failed: ${error instanceof Error ? error.message : String(error)}`
+                );
+            });
         };
 
         configure();
