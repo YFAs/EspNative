@@ -92,7 +92,7 @@ export class ComponentCommands implements vscode.Disposable {
                 component
             })),
             {
-                title: "ESP Native Component Marketplace",
+                title: vscode.l10n.t("ESP Native Component Marketplace"),
                 placeHolder: vscode.l10n.t("Search components by name, category or description"),
                 matchOnDescription: true,
                 matchOnDetail: true
@@ -349,10 +349,11 @@ export class ComponentCommands implements vscode.Disposable {
         }
 
         const confirmed = await vscode.window.showWarningMessage(
-            "Update " + selected.installed.name + " from " + selected.installed.version +
-            " to " + selected.latest.manifest.version + "?\n\n" +
-            "Locally modified, missing or extra files will prevent the update. " +
-            "The previous version will be saved for rollback.",
+            vscode.l10n.t("Update {0} from {1} to {2}?\\n\\nLocally modified, missing or extra files will prevent the update. The previous version will be saved for rollback.",
+                selected.installed.name,
+                selected.installed.version,
+                selected.latest.manifest.version
+            ),
             { modal: true },
             vscode.l10n.t("Update Component")
         );
@@ -427,7 +428,7 @@ export class ComponentCommands implements vscode.Disposable {
         const installed = await this.marketplace.getInstalled(workspace.uri.fsPath);
         const updates = this.marketplace.getAvailableUpdates(installed, catalog);
         if (updates.length === 0) {
-            void vscode.window.showInformationMessage("All installed components are up to date.");
+            void vscode.window.showInformationMessage(vscode.l10n.t("All installed components are up to date."));
             return;
         }
 
