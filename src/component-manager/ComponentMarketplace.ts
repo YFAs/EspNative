@@ -629,7 +629,11 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                     ". Restore the original package or back up and reinstall it."
                 );
             }
-            hashes[file.path] = createHash("sha256").update(bytes).digest("hex");
+            const actualSha256 = createHash("sha256").update(bytes).digest("hex");
+            if (file.sha256 && actualSha256 !== file.sha256.toLowerCase()) {
+                throw new Error("Legacy component SHA-256 verification failed for " + installed.id + "/" + file.path);
+            }
+            hashes[file.path] = actualSha256;
         }
 
         installed.fileHashes = hashes;
@@ -743,9 +747,13 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                     this.urlPath("components/" + component.repositoryPath + "/" + relative)
                 );
                 if (this.gitBlobSha1(bytes).toLowerCase() !== file.gitBlobSha1.toLowerCase()) {
-                    throw new Error("Integrity verification failed for " + component.manifest.id + "/" + relative);
+                    throw new Error("Git blob SHA-1 verification failed for " + component.manifest.id + "/" + relative);
                 }
-                newHashes[relative] = createHash("sha256").update(bytes).digest("hex");
+                const actualSha256 = createHash("sha256").update(bytes).digest("hex");
+                if (file.sha256 && actualSha256 !== file.sha256.toLowerCase()) {
+                    throw new Error("SHA-256 verification against the source manifest failed for " + component.manifest.id + "/" + relative);
+                }
+                newHashes[relative] = actualSha256;
                 const stagedFile = path.join(packageDirectory, ...relative.split("/"));
                 await mkdir(path.dirname(stagedFile), { recursive: true });
                 await writeFile(stagedFile, bytes, { flag: "wx" });
