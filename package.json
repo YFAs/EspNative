@@ -53,6 +53,10 @@
         "title": "ESP Native: Setup Environment"
       },
       {
+        "command": "espNative.setupRustEnvironment",
+        "title": "ESP Native: Setup Rust Environment"
+      },
+      {
         "command": "espNative.selectTarget",
         "title": "ESP Native: Select Target"
       },
