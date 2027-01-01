@@ -232,7 +232,10 @@ export class RustProjectManager implements vscode.Disposable {
         const terminal = vscode.window.createTerminal({
             name: `ESP Native Rust Monitor: ${port}`,
             cwd: root,
-            shellPath: process.platform === "win32" ? "espflash.exe" : "espflash",
+            env: this.rustEnvironment(metadata.target),
+            shellPath: process.platform === "win32"
+                ? path.join(process.env.CARGO_HOME || path.join(process.env.USERPROFILE || process.cwd(), ".cargo"), "bin", "espflash.exe")
+                : "espflash",
             shellArgs: ["monitor", "--port", port, "--baud", String(baudRate)]
         });
 
