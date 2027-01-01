@@ -115,7 +115,7 @@ export class ComponentCommands implements vscode.Disposable {
                         vscode.l10n.t("Developed by: {0}",
                             manifest.authors.length > 0
                                 ? manifest.authors.join(", ")
-                                : manifest.maintainer),
+                                : vscode.l10n.t("Not specified")),
                     component
                 };
             }),
@@ -181,7 +181,7 @@ export class ComponentCommands implements vscode.Disposable {
             : vscode.l10n.t("None");
         const authors = manifest.authors.length > 0
             ? manifest.authors.join(", ")
-            : manifest.maintainer;
+            : vscode.l10n.t("Not specified");
         const languages = manifest.languages.length > 0
             ? manifest.languages.join(", ")
             : vscode.l10n.t("Not specified");

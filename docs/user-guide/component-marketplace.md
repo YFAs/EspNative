@@ -33,7 +33,7 @@ The manifest supports these optional metadata fields:
 }
 ~~~
 
-The README path must be a Markdown file included in the manifest file list. Older manifests remain valid: when authors are absent, the maintainer is used as the displayed developer; omitted language fields are displayed as unspecified; and a README action is shown only when a README is published.
+The README path must be a Markdown file included in the manifest file list. Older manifests remain valid: when author data is absent, the developer is displayed as unspecified rather than being inferred from the maintainer; omitted language fields are displayed as unspecified; and a README action is shown only when a README is published.
 
 Choose **Read README.md** in the component details to open the document with VS Code's Markdown preview. ESP Native downloads it from the catalog's pinned commit, verifies its Git blob SHA-1 against the manifest, and applies a 2 MB preview limit. A README that is missing from the verified package file list or fails integrity verification is not displayed.
 
