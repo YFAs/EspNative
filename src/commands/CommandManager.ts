@@ -52,6 +52,38 @@ export class CommandManager implements vscode.Disposable {
         );
 
         this.register();
+        this.initializeRustWorkspace();
+    }
+
+    private initializeRustWorkspace(): void {
+        const configure = (): void => {
+            const folder = vscode.workspace.workspaceFolders?.[0];
+            if (!folder) return;
+
+            void this.rustProjects.configureWorkspace(folder.uri.fsPath)
+                .then(changed => {
+                    if (!changed) return;
+
+                    const analyzer = vscode.extensions.getExtension("rust-lang.rust-analyzer");
+                    if (analyzer?.isActive) {
+                        void vscode.commands.executeCommand("rust-analyzer.restart")
+                            .then(
+                                () => this.output.appendLine("[RUST ANALYZER] Restarted with ESP-HAL project settings."),
+                                error => this.output.appendLine(`[RUST ANALYZER] Restart was unavailable: ${String(error)}`)
+                            );
+                    }
+                })
+                .catch(error => {
+                    this.output.appendLine(
+                        `[RUST ANALYZER] Workspace configuration failed: ${error instanceof Error ? error.message : String(error)}`
+                    );
+                });
+        };
+
+        configure();
+        this.disposables.push(
+            vscode.workspace.onDidChangeWorkspaceFolders(configure)
+        );
     }
 
     private register(): void {
