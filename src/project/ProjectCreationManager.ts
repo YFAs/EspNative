@@ -263,10 +263,63 @@ export class ProjectCreationManager implements vscode.Disposable {
         );
     }
 
+    private async resolveEspGenerate(): Promise<string> {
+        const cargoHome = process.env.CARGO_HOME ||
+            path.join(process.env.USERPROFILE || process.cwd(), ".cargo");
+        const executable = path.join(
+            cargoHome,
+            "bin",
+            process.platform === "win32" ? "esp-generate.exe" : "esp-generate"
+        );
+
+        try {
+            await access(executable);
+            return executable;
+        } catch {
+            // Install the project generator on first ESP-HAL project creation.
+        }
+
+        const install = await vscode.window.showWarningMessage(
+            "ESP-HAL project generation requires esp-generate. Install it now with Cargo?",
+            { modal: true },
+            "Install and Continue"
+        );
+
+        if (install !== "Install and Continue") {
+            throw new Error("ESP-HAL project creation cancelled: esp-generate is not installed.");
+        }
+
+        this.output.appendLine("[RUST SETUP] Installing esp-generate with Cargo.");
+        const cargo = process.platform === "win32" ? "cargo.exe" : "cargo";
+        const result = await this.runner.run({
+            command: cargo,
+            args: ["install", "esp-generate", "--locked"],
+            cwd: process.env.USERPROFILE || process.cwd(),
+            env: process.env,
+            maxOutputCharacters: 1_000_000,
+            onOutput: (_stream, data) => this.output.append(data)
+        });
+
+        if (result.exitCode !== 0) {
+            throw new Error("Installing esp-generate failed. See ESP Native output.");
+        }
+
+        try {
+            await access(executable);
+        } catch {
+            throw new Error(
+                `Cargo reported success, but esp-generate was not found at: ${executable}`
+            );
+        }
+
+        return executable;
+    }
+
     private async createEspHalProject(
         selection: ProjectSelection,
         destination: string
     ): Promise<void> {
+        const generator = await this.resolveEspGenerate();
         const args = [
             "--headless",
             "--option",
@@ -283,11 +336,11 @@ export class ProjectCreationManager implements vscode.Disposable {
             `[PROJECT] Generating ESP-HAL project (${selection.target}, ${selection.runtime}).`
         );
         this.output.appendLine(
-            `> esp-generate ${args.join(" ")}`
+            `> ${generator} ${args.join(" ")}`
         );
 
         const result = await this.runner.run({
-            command: "esp-generate",
+            command: generator,
             args,
             cwd: selection.parentDirectory,
             env: process.env,
