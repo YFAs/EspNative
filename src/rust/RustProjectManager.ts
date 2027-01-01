@@ -1,0 +1,264 @@
+import * as path from "node:path";
+import { access, readFile } from "node:fs/promises";
+import * as vscode from "vscode";
+import { ProcessRunner } from "../core/ProcessRunner";
+
+interface EspNativeProjectMetadata {
+    readonly schemaVersion: number;
+    readonly framework: "esphal" | "espidf";
+    readonly target: "esp32s3" | "esp32c3";
+    readonly runtime?: "bare-metal" | "embassy" | "freertos";
+}
+
+interface CargoMetadata {
+    readonly target_directory: string;
+    readonly packages: Array<{
+        readonly manifest_path: string;
+        readonly targets: Array<{
+            readonly name: string;
+            readonly kind: string[];
+        }>;
+    }>;
+}
+
+export class RustProjectManager implements vscode.Disposable {
+    private monitorTerminal?: vscode.Terminal;
+    private closeListener?: vscode.Disposable;
+
+    public constructor(
+        private readonly runner: ProcessRunner,
+        private readonly output: vscode.OutputChannel
+    ) {}
+
+    public async readProjectMetadata(
+        root: string
+    ): Promise<EspNativeProjectMetadata | undefined> {
+        const metadataPath = path.join(root, ".esp-native", "project.json");
+        try {
+            const raw = await readFile(metadataPath, "utf8");
+            const parsed = JSON.parse(raw) as Partial<EspNativeProjectMetadata>;
+
+            if (parsed.schemaVersion !== 1 ||
+                (parsed.framework !== "esphal" && parsed.framework !== "espidf") ||
+                (parsed.target !== "esp32s3" && parsed.target !== "esp32c3")) {
+                throw new Error("Invalid .esp-native/project.json metadata.");
+            }
+
+            return parsed as EspNativeProjectMetadata;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+                return undefined;
+            }
+            throw error;
+        }
+    }
+
+    public async isEspHalProject(root: string): Promise<boolean> {
+        return (await this.readProjectMetadata(root))?.framework === "esphal";
+    }
+
+    private targetTriple(target: EspNativeProjectMetadata["target"]): string {
+        return target === "esp32s3"
+            ? "xtensa-esp32s3-none-elf"
+            : "riscv32imc-unknown-none-elf";
+    }
+
+    private async cargoMetadata(root: string): Promise<CargoMetadata> {
+        const result = await this.runner.run({
+            command: process.platform === "win32" ? "cargo.exe" : "cargo",
+            args: ["metadata", "--no-deps", "--format-version", "1"],
+            cwd: root,
+            env: process.env,
+            maxOutputCharacters: 2_000_000
+        });
+
+        if (result.exitCode !== 0) {
+            throw new Error("Cargo metadata failed. Check that Rust and Cargo are installed.");
+        }
+
+        try {
+            return JSON.parse(result.stdout) as CargoMetadata;
+        } catch {
+            throw new Error("Cargo returned invalid metadata for this project.");
+        }
+    }
+
+    private async resolveElf(
+        root: string,
+        metadata: EspNativeProjectMetadata
+    ): Promise<string> {
+        const cargo = await this.cargoMetadata(root);
+        const manifestPath = path.join(root, "Cargo.toml");
+        const package = cargo.packages.find(item =>
+            path.resolve(item.manifest_path) === path.resolve(manifestPath)
+        );
+
+        if (!package) {
+            throw new Error("Cargo workspace root package was not found.");
+        }
+
+        const binaries = package.targets.filter(target =>
+            target.kind.includes("bin")
+        );
+
+        if (binaries.length === 0) {
+            throw new Error("No binary target was found in Cargo.toml.");
+        }
+
+        if (binaries.length > 1) {
+            throw new Error("This first ESP-HAL backend supports one binary target per project.");
+        }
+
+        return path.join(
+            cargo.target_directory,
+            this.targetTriple(metadata.target),
+            "release",
+            binaries[0].name
+        );
+    }
+
+    public async build(
+        root: string,
+        jobs: number,
+        token?: vscode.CancellationToken
+    ): Promise<void> {
+        const metadata = await this.readProjectMetadata(root);
+        if (metadata?.framework !== "esphal") {
+            throw new Error("The open workspace is not an ESP-HAL project.");
+        }
+
+        this.output.appendLine(
+            `\n[RUST BUILD] Target: ${metadata.target} (${this.targetTriple(metadata.target)})`
+        );
+        this.output.appendLine(
+            `> cargo build --release --jobs ${jobs}`
+        );
+
+        const result = await this.runner.run({
+            command: process.platform === "win32" ? "cargo.exe" : "cargo",
+            args: ["build", "--release", "--jobs", String(jobs)],
+            cwd: root,
+            env: process.env,
+            cancellationToken: token,
+            maxOutputCharacters: 1_000_000,
+            onOutput: (_stream, data) => this.output.append(data)
+        });
+
+        if (result.exitCode !== 0) {
+            throw new Error(
+                `ESP-HAL Cargo build failed with exit code ${result.exitCode}. See ESP Native output.`
+            );
+        }
+
+        const elf = await this.resolveElf(root, metadata);
+        await access(elf);
+        this.output.appendLine(`[RUST BUILD] ELF: ${elf}`);
+    }
+
+    public async flash(
+        root: string,
+        port: string,
+        baudRate: number
+    ): Promise<void> {
+        const metadata = await this.readProjectMetadata(root);
+        if (metadata?.framework !== "esphal") {
+            throw new Error("The open workspace is not an ESP-HAL project.");
+        }
+
+        await this.stopMonitorBeforeFlash();
+
+        const elf = await this.resolveElf(root, metadata);
+        await access(elf);
+
+        this.output.appendLine(
+            `\n[RUST FLASH] ${metadata.target} -> ${port} @ ${baudRate}`
+        );
+        const result = await this.runner.run({
+            command: process.platform === "win32" ? "espflash.exe" : "espflash",
+            args: ["flash", "--port", port, "--baud", String(baudRate), elf],
+            cwd: root,
+            env: process.env,
+            maxOutputCharacters: 1_000_000,
+            onOutput: (_stream, data) => this.output.append(data)
+        });
+
+        if (result.exitCode !== 0) {
+            throw new Error(
+                `ESP-HAL flash failed with exit code ${result.exitCode}. See ESP Native output.`
+            );
+        }
+    }
+
+    public async monitor(
+        root: string,
+        port: string,
+        baudRate: number
+    ): Promise<void> {
+        if (this.monitorTerminal) {
+            throw new Error("An ESP-HAL monitor is already active.");
+        }
+
+        const metadata = await this.readProjectMetadata(root);
+        if (metadata?.framework !== "esphal") {
+            throw new Error("The open workspace is not an ESP-HAL project.");
+        }
+
+        const terminal = vscode.window.createTerminal({
+            name: `ESP Native Rust Monitor: ${port}`,
+            cwd: root,
+            shellPath: process.platform === "win32" ? "espflash.exe" : "espflash",
+            shellArgs: ["monitor", "--port", port, "--baud", String(baudRate)]
+        });
+
+        this.monitorTerminal = terminal;
+        this.closeListener = vscode.window.onDidCloseTerminal(closed => {
+            if (closed !== terminal) return;
+            this.monitorTerminal = undefined;
+            this.closeListener?.dispose();
+            this.closeListener = undefined;
+        });
+        terminal.show(true);
+    }
+
+    private async stopMonitorBeforeFlash(): Promise<void> {
+        const terminal = this.monitorTerminal;
+        if (!terminal) return;
+
+        const answer = await vscode.window.showWarningMessage(
+            "The ESP-HAL serial monitor is using the selected port. Stop it before flashing?",
+            { modal: true },
+            "Stop Monitor"
+        );
+
+        if (answer !== "Stop Monitor") {
+            throw new Error("Flash cancelled; ESP-HAL monitor remains active.");
+        }
+
+        terminal.dispose();
+        this.monitorTerminal = undefined;
+        this.closeListener?.dispose();
+        this.closeListener = undefined;
+    }
+
+    public async clean(root: string): Promise<void> {
+        const result = await this.runner.run({
+            command: process.platform === "win32" ? "cargo.exe" : "cargo",
+            args: ["clean"],
+            cwd: root,
+            env: process.env,
+            maxOutputCharacters: 500_000,
+            onOutput: (_stream, data) => this.output.append(data)
+        });
+
+        if (result.exitCode !== 0) {
+            throw new Error(`Cargo clean failed with exit code ${result.exitCode}.`);
+        }
+    }
+
+    public dispose(): void {
+        this.monitorTerminal?.dispose();
+        this.monitorTerminal = undefined;
+        this.closeListener?.dispose();
+        this.closeListener = undefined;
+    }
+}
