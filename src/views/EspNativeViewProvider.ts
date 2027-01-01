@@ -80,7 +80,9 @@ export class EspNativeViewProvider
             : t("No project open");
 
         const ready = state?.ready === true;
-        const frameworkName = framework === "esphal" ? "ESP-HAL · Rust" : "ESP-IDF · C/C++";
+        const frameworkName = framework === "esphal"
+            ? t("ESP-HAL · Rust")
+            : t("ESP-IDF · C/C++");
         const environmentState = framework === "esphal"
             ? t("Rust toolchain")
             : ready
