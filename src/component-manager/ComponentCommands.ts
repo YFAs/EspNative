@@ -149,11 +149,11 @@ export class ComponentCommands implements vscode.Disposable {
             ? [
                 vscode.l10n.t("Add to Application"),
                 ...(latest ? [vscode.l10n.t("Update")] : []),
-                ...(history.length > 0 ? [vscode.l10n.t(vscode.l10n.t("Rollback"))] : []),
+                ...(history.length > 0 ? [vscode.l10n.t("Rollback")] : []),
                 vscode.l10n.t("Uninstall"),
                 vscode.l10n.t("Close")
             ]
-            : ["Install", "Close"];
+            : [vscode.l10n.t("Install"), vscode.l10n.t("Close")];
 
         const action = await vscode.window.showInformationMessage(
             details,
@@ -161,7 +161,7 @@ export class ComponentCommands implements vscode.Disposable {
             ...actions
         );
 
-        if (!action || action === "Close") {
+        if (!action || action === vscode.l10n.t("Close")) {
             return;
         }
         if (!workspace) {
@@ -208,7 +208,7 @@ export class ComponentCommands implements vscode.Disposable {
             { modal: true },
             vscode.l10n.t("Confirm Install")
         );
-        if (confirmed !== "Confirm Install") {
+        if (confirmed !== vscode.l10n.t("Confirm Install")) {
             return;
         }
 
@@ -232,7 +232,7 @@ export class ComponentCommands implements vscode.Disposable {
         this.refreshView();
 
         const add = await vscode.window.showInformationMessage(
-            component.manifest.name + " installed successfully. Add it to the application CMake file?",
+            vscode.l10n.t("{0} installed successfully. Add it to the application CMake file?", component.manifest.name),
             vscode.l10n.t("Add to Application"),
             vscode.l10n.t("Later")
         );
@@ -303,8 +303,7 @@ export class ComponentCommands implements vscode.Disposable {
 
         const relativePath = pathRelative(workspace.uri.fsPath, preview.filePath);
         const confirmed = await vscode.window.showWarningMessage(
-            "Add " + componentName + " to " + preview.visibility + " in " + relativePath + "?\n\n" +
-            "The file will be updated atomically. Existing CMake content will be preserved.",
+            vscode.l10n.t("Add {0} to {1} in {2}?\n\nThe file will be updated atomically. Existing CMake content will be preserved.", componentName, preview.visibility, relativePath),
             { modal: true },
             vscode.l10n.t("Apply CMake Change")
         );
@@ -387,13 +386,11 @@ export class ComponentCommands implements vscode.Disposable {
             return;
         }
 
+        const updateList = updates.map(item =>
+            item.installed.name + ": " + item.installed.version + " → " + item.latest.manifest.version
+        ).join("\n");
         const confirmed = await vscode.window.showWarningMessage(
-            "Update " + updates.length + " component(s)?\n\n" +
-            updates.map(item =>
-                item.installed.name + ": " + item.installed.version +
-                " → " + item.latest.manifest.version
-            ).join("\n") +
-            "\n\nEvery component is checked for local modifications before replacement.",
+            vscode.l10n.t("Update {0} component(s)?\n\n{1}\n\nEvery component is checked for local modifications before replacement.", updates.length, updateList),
             { modal: true },
             vscode.l10n.t("Update All")
         );
@@ -476,10 +473,9 @@ export class ComponentCommands implements vscode.Disposable {
         }
         const previous = selected.history![selected.history!.length - 1];
         const confirmed = await vscode.window.showWarningMessage(
-            "Rollback " + selected.name + " from " + selected.version +
-            " to " + previous.version + "?\n\nThe currently installed version will be replaced.",
+            vscode.l10n.t("Rollback {0} from {1} to {2}?\n\nThe currently installed version will be replaced.", selected.name, selected.version, previous.version),
             { modal: true },
-            "Rollback"
+            vscode.l10n.t("Rollback")
         );
         if (confirmed !== vscode.l10n.t("Rollback")) {
             return;
@@ -529,11 +525,9 @@ export class ComponentCommands implements vscode.Disposable {
         }
 
         const confirmation = await vscode.window.showWarningMessage(
-            "Uninstall " + selected.name + " " + selected.version + "?\n\n" +
-            "Only unchanged, hash-verified package files will be removed. " +
-            "If another installed component depends on it, removal is refused.",
+            vscode.l10n.t("Uninstall {0} {1}?\n\nOnly unchanged, hash-verified package files will be removed. If another installed component depends on it, removal is refused.", selected.name, selected.version),
             { modal: true },
-            "Uninstall"
+            vscode.l10n.t("Uninstall")
         );
         if (confirmation !== vscode.l10n.t("Uninstall")) {
             return;
