@@ -205,5 +205,6 @@
   "No ESP Native components are installed.": "Hiç ESP Native bileşeni yüklü değil.",
   "Uninstall ESP Native Component": "ESP Native Bileşenini Kaldır",
   "Uninstall {0} {1}?\\n\\nOnly unchanged, hash-verified package files will be removed. If another installed component depends on it, removal is refused.": "{0} {1} kaldırılsın mı?\\n\\nYalnızca değiştirilmemiş ve hash doğrulaması geçmiş paket dosyaları silinir. Başka bir yüklü bileşen buna bağlıysa kaldırma reddedilir.",
-  "{0} uninstalled.": "{0} kaldırıldı."
+  "{0} uninstalled.": "{0} kaldırıldı.",
+  "Update {0} from {1} to {2}?\\n\\nLocally modified, missing or extra files will prevent the update. The previous version will be saved for rollback.": "{0} bileşeni {1} sürümünden {2} sürümüne güncellensin mi?\\n\\nYerel olarak değiştirilmiş, eksik veya fazla dosyalar güncellemeyi engeller. Önceki sürüm geri alma için saklanır."
 }
