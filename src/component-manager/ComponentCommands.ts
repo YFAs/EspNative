@@ -349,7 +349,7 @@ export class ComponentCommands implements vscode.Disposable {
         }
 
         const confirmed = await vscode.window.showWarningMessage(
-            vscode.l10n.t("Update {0} from {1} to {2}?\\n\\nLocally modified, missing or extra files will prevent the update. The previous version will be saved for rollback.",
+            vscode.l10n.t("Update {0} from {1} to {2}?\n\nLocally modified, missing or extra files will prevent the update. The previous version will be saved for rollback.",
                 selected.installed.name,
                 selected.installed.version,
                 selected.latest.manifest.version
