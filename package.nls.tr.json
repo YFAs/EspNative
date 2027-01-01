@@ -38,5 +38,7 @@
   "espNative.settings.buildDirectory.description": "Çalışma alanı köküne göre derleme dizini.",
   "espNative.settings.installTools.description": "Kurulum sırasında ESP32-S3 ve ESP32-C3 araçlarını yükleyin.",
   "espNative.settings.buildStorageMode.description": "Derleme depolama yöntemini seçin.",
-  "espNative.settings.framework.description": "ESP Native tarafından algılanan veya seçilen proje altyapısı."
+  "espNative.settings.framework.description": "ESP Native tarafından algılanan veya seçilen proje altyapısı.",
+  "espNative.view.workspace": "Çalışma Alanı",
+  "espNative.command.refreshWorkspace": "ESP Native: Çalışma Alanı Dosyalarını Yenile"
 }
