@@ -35,8 +35,10 @@ interface ToolManifest {
 }
 
 interface PythonVersionChoice {
+    readonly id: string;
     readonly tag: string;
     readonly version: string;
+    readonly sha256: string;
 }
 
 export interface InstalledEnvironmentItem {
@@ -80,10 +82,9 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         const idfPath = config.get<string>("idfPath", "");
         const toolsPath = config.get<string>("toolsPath", "");
         const pythonPath = config.get<string>("pythonPath", "");
-        const pythonEnvPath = config.get<string>(
-            "pythonEnvPath",
-            path.join(toolsPath, "python_env", "idf")
-        );
+        const configuredPythonEnvPath = config.get<string>("pythonEnvPath", "");
+        const pythonEnvPath = configuredPythonEnvPath.trim() ||
+            path.join(toolsPath, "python_env", "idf");
         if (!idfPath || !toolsPath) {
             throw new Error(vscode.l10n.t(
                 "Configure espNative.idfPath and espNative.toolsPath before using the Environment Tools Marketplace."
@@ -370,9 +371,11 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
             versions.map(item => ({
                 label: item.version,
                 description: current?.version === item.version ? vscode.l10n.t("Currently selected") : item.tag,
-                detail: item.tag,
+                detail: "SHA-256: " + item.sha256,
+                id: item.id,
                 tag: item.tag,
-                version: item.version
+                version: item.version,
+                sha256: item.sha256
             })),
             { title: vscode.l10n.t("Select Python version"), placeHolder: vscode.l10n.t("Choose an official Python 3 runtime"), matchOnDescription: true }
         );
@@ -397,7 +400,7 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
                 await mkdir(path.dirname(target), { recursive: true });
                 const result = await this.runner.run({
                     command: manager.command,
-                    args: ["install", "--source=https://www.python.org/ftp/python/index-windows.json", "--target=" + target, selected.tag],
+                    args: ["install", "--by-id", "--source=https://www.python.org/ftp/python/index-windows.json", "--target=" + target, selected.id],
                     cwd: parent,
                     env: { ...process.env },
                     cancellationToken: token,
@@ -441,31 +444,53 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
     private parsePythonVersions(text: string): PythonVersionChoice[] {
         let parsed: unknown;
         try { parsed = JSON.parse(text); } catch { return []; }
+        const root = typeof parsed === "object" && parsed !== null
+            ? parsed as Record<string, unknown>
+            : undefined;
+        const versions = Array.isArray(root?.versions) ? root.versions : [];
         const found = new Map<string, PythonVersionChoice>();
-        const visit = (value: unknown): void => {
-            if (Array.isArray(value)) {
-                for (const item of value) visit(item);
-                return;
-            }
-            if (typeof value !== "object" || value === null) return;
+
+        for (const value of versions) {
+            if (typeof value !== "object" || value === null) continue;
             const record = value as Record<string, unknown>;
-            if (record.prerelease === true || record.isPrerelease === true || record.prerelease === "true") return;
-            const rawTag = [record.tag, record.tag_name, record.version, record.name]
-                .find(item => typeof item === "string" && /^3\.\d+(?:\.\d+)?$/.test(item));
-            if (typeof rawTag === "string") {
-                const version = rawTag.match(/^3\.\d+(?:\.\d+)?$/)?.[0];
-                if (version) found.set(rawTag, { tag: rawTag, version });
-            }
-            for (const child of Object.values(record)) visit(child);
-        };
-        visit(parsed);
+            if (
+                record.prerelease === true ||
+                record.isPrerelease === true ||
+                record.prerelease === "true"
+            ) continue;
+
+            const id = typeof record.id === "string" ? record.id : "";
+            const tag = typeof record.tag === "string" ? record.tag : "";
+            const sortVersion = typeof record["sort-version"] === "string"
+                ? record["sort-version"]
+                : "";
+            const version = [sortVersion, tag, record.version]
+                .find(item => typeof item === "string" && /^3\.\d+(?:\.\d+){0,2}$/.test(item));
+            const hash = typeof record.hash === "object" && record.hash !== null
+                ? record.hash as Record<string, unknown>
+                : {};
+            const sha256 = typeof hash.sha256 === "string" ? hash.sha256.toLowerCase() : "";
+
+            // Only publish packages with an upstream SHA-256 digest. PyManager
+            // will resolve this exact feed entry by ID and verify the archive.
+            if (
+                !id ||
+                typeof version !== "string" ||
+                !/^3\.\d+(?:\.\d+){0,2}$/.test(version) ||
+                !/^[a-f0-9]{64}$/.test(sha256)
+            ) continue;
+
+            found.set(id, { id, tag: tag || version, version, sha256 });
+        }
+
         return [...found.values()].sort((a, b) => {
-            const left = a.version.split(".").map(Number), right = b.version.split(".").map(Number);
+            const left = a.version.split(".").map(Number);
+            const right = b.version.split(".").map(Number);
             for (let i = 0; i < Math.max(left.length, right.length); i++) {
                 const delta = (right[i] ?? 0) - (left[i] ?? 0);
                 if (delta !== 0) return delta;
             }
-            return 0;
+            return a.id.localeCompare(b.id);
         });
     }
 
