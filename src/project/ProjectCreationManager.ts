@@ -29,7 +29,17 @@ export class ProjectCreationManager implements vscode.Disposable {
         this.disposables.push(
             vscode.commands.registerCommand(
                 "espNative.createProject",
-                () => this.createProject()
+                async () => {
+                    try {
+                        await this.createProject();
+                    } catch (error) {
+                        const message = error instanceof Error
+                            ? error.message
+                            : String(error);
+                        this.output.appendLine(`[PROJECT ERROR] ${message}`);
+                        void vscode.window.showErrorMessage(message);
+                    }
+                }
             )
         );
     }
@@ -66,6 +76,8 @@ export class ProjectCreationManager implements vscode.Disposable {
         } else {
             await this.createEspIdfProject(selection, destination);
         }
+
+        await this.writeProjectMetadata(selection, destination);
 
         const open = await vscode.window.showInformationMessage(
             `Project created: ${destination}`,
@@ -202,6 +214,25 @@ export class ProjectCreationManager implements vscode.Disposable {
             name: name.trim(),
             parentDirectory: folders[0].fsPath
         };
+    }
+
+    private async writeProjectMetadata(
+        selection: ProjectSelection,
+        destination: string
+    ): Promise<void> {
+        const metadataDirectory = path.join(destination, ".esp-native");
+        await mkdir(metadataDirectory, { recursive: true });
+        await writeFile(
+            path.join(metadataDirectory, "project.json"),
+            JSON.stringify({
+                schemaVersion: 1,
+                framework: selection.framework,
+                target: selection.target,
+                runtime: selection.runtime ??
+                    (selection.framework === "espidf" ? "freertos" : undefined)
+            }, null, 2) + "\\n",
+            "utf8"
+        );
     }
 
     private async createEspHalProject(
