@@ -78,6 +78,7 @@ export class ProjectCreationManager implements vscode.Disposable {
         }
 
         await this.writeProjectMetadata(selection, destination);
+        await this.writeWorkspaceSettings(selection, destination);
 
         const open = await vscode.window.showInformationMessage(
             `Project created: ${destination}`,
@@ -231,6 +232,22 @@ export class ProjectCreationManager implements vscode.Disposable {
                 runtime: selection.runtime ??
                     (selection.framework === "espidf" ? "freertos" : undefined)
             }, null, 2) + "\n",
+            "utf8"
+        );
+    }
+
+    private async writeWorkspaceSettings(
+        selection: ProjectSelection,
+        destination: string
+    ): Promise<void> {
+        const vscodeDirectory = path.join(destination, ".vscode");
+        await mkdir(vscodeDirectory, { recursive: true });
+        await writeFile(
+            path.join(vscodeDirectory, "settings.json"),
+            JSON.stringify({
+                "espNative.framework": selection.framework,
+                "espNative.target": selection.target
+            }, null, 2) + "\\n",
             "utf8"
         );
     }
