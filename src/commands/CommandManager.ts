@@ -452,6 +452,13 @@ private getBuildJobs(): {
         }).catch(() => undefined);
     }
 
+    private async setRustReadyStatus(): Promise<void> {
+        const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        if (root && await this.rustProjects.isEspHalProject(root)) {
+            this.status.setEnvironment(true, "esphal");
+        }
+    }
+
     private async setupRustEnvironment(): Promise<void> {
         const paths = this.rustToolPaths();
         const env: NodeJS.ProcessEnv = {
@@ -499,6 +506,7 @@ private getBuildJobs(): {
         if (!espflashInstalled) missing.push(vscode.l10n.t("espflash"));
 
         if (missing.length === 0) {
+            await this.setRustReadyStatus();
             this.output.appendLine("[RUST SETUP] All required Rust tools are already installed. No installation was run.");
             void vscode.window.showInformationMessage(vscode.l10n.t(
                 "Rust environment is ready. All required tools are already installed."
@@ -636,6 +644,8 @@ private getBuildJobs(): {
         } finally {
             tokenSource.dispose();
         }
+
+        await this.setRustReadyStatus();
 
         const restart = await vscode.window.showInformationMessage(
             vscode.l10n.t("Missing Rust components have been installed. Reload VS Code to activate the toolchain environment."),
