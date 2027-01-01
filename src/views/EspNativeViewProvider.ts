@@ -79,11 +79,51 @@ export class EspNativeViewProvider
         const state = this.environment.getState();
 
         const target = config.get<string>("target", "esp32s3");
+        const framework = config.get<string>("framework", "espidf");
         const port =
             this.serial.getSelectedPort() ||
             config.get<string>("port", "");
 
         const ready = state?.ready === true;
+        const environmentItems: EspNativeNode[] = framework === "esphal"
+            ? [
+                {
+                    label: "ESP-HAL Rust Toolchain",
+                    kind: "info",
+                    icon: "package"
+                },
+                {
+                    label: "Setup Rust Environment",
+                    kind: "action",
+                    icon: "download",
+                    command: "espNative.setupRustEnvironment"
+                },
+                {
+                    label: "Run Rust Diagnostics",
+                    kind: "action",
+                    icon: "stethoscope",
+                    command: "espNative.doctor"
+                }
+            ]
+            : [
+                {
+                    label: ready ? "ESP-IDF Ready" : "ESP-IDF Not Ready",
+                    kind: "info",
+                    icon: ready ? "check-circle" : "warning"
+                },
+                {
+                    label: "Setup ESP-IDF Environment",
+                    kind: "action",
+                    icon: "download",
+                    command: "espNative.setupEnvironment"
+                },
+                {
+                    label: "Run ESP-IDF Diagnostics",
+                    kind: "action",
+                    icon: "stethoscope",
+                    command: "espNative.doctor"
+                }
+            ];
 
         return [
             {
@@ -97,6 +137,11 @@ export class EspNativeViewProvider
                             : "No project open",
                         kind: "info",
                         icon: "folder-open"
+                    },
+                    {
+                        label: `Framework: ${framework === "esphal" ? "ESP-HAL (Rust)" : "ESP-IDF (C/C++)"}`,
+                        kind: "info",
+                        icon: "code"
                     },
                     {
                         label: `Target: ${target}`,
@@ -182,31 +227,7 @@ export class EspNativeViewProvider
                 label: "ENVIRONMENT",
                 kind: "section",
                 icon: "server",
-                children: [
-                    {
-                        label: ready ? "ESP-IDF Ready" : "ESP-IDF Not Ready",
-                        kind: "info",
-                        icon: ready ? "check-circle" : "warning"
-                    },
-                    {
-                        label: "Setup ESP-IDF Environment",
-                        kind: "action",
-                        icon: "download",
-                        command: "espNative.setupEnvironment"
-                    },
-                    {
-                        label: "Setup Rust Environment",
-                        kind: "action",
-                        icon: "package",
-                        command: "espNative.setupRustEnvironment"
-                    },
-                    {
-                        label: "Run Diagnostics",
-                        kind: "action",
-                        icon: "stethoscope",
-                        command: "espNative.doctor"
-                    }
-                ]
+                children: environmentItems
             }
         ];
     }
