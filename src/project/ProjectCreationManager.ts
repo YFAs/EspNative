@@ -230,7 +230,7 @@ export class ProjectCreationManager implements vscode.Disposable {
                 target: selection.target,
                 runtime: selection.runtime ??
                     (selection.framework === "espidf" ? "freertos" : undefined)
-            }, null, 2) + "\\n",
+            }, null, 2) + "\n",
             "utf8"
         );
     }
@@ -362,7 +362,7 @@ export class ProjectCreationManager implements vscode.Disposable {
             path.join(destination, ".vscode", "settings.json"),
             JSON.stringify({
                 "espNative.target": selection.target
-            }, null, 2) + "\\n",
+            }, null, 2) + "\n",
             "utf8"
         );
 
