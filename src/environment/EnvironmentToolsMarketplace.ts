@@ -143,8 +143,12 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
             commitData.sha + "/tools/tools.json"
         );
         const localText = await readFile(path.join(idfPath, "tools", "tools.json"), "utf8");
-        const upstreamDigest = createHash("sha256").update(upstreamText, "utf8").digest("hex");
-        const localDigest = createHash("sha256").update(localText, "utf8").digest("hex");
+        // Git may normalize LF to CRLF on Windows. Normalize line endings only;
+        // the JSON content, values, and property order remain fully checksum-bound.
+        const normalizedUpstream = upstreamText.replace(/\r\n/g, "\n");
+        const normalizedLocal = localText.replace(/\r\n/g, "\n");
+        const upstreamDigest = createHash("sha256").update(normalizedUpstream, "utf8").digest("hex");
+        const localDigest = createHash("sha256").update(normalizedLocal, "utf8").digest("hex");
 
         if (localDigest !== upstreamDigest) {
             throw new Error(
