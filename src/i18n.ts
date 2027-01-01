@@ -63,7 +63,7 @@ export function t(message: string, ...args: Array<string | number>): string {
 
     if (language === "tr") {
         const translated = tr[message] ?? message;
-        return translated.replace(/\\{(\\d+)\\}/g, (match, index: string) =>
+        return translated.replace(/\{(\d+)\}/g, (match, index: string) =>
             args[Number(index)] === undefined ? match : String(args[Number(index)])
         );
     }
