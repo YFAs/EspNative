@@ -34,14 +34,30 @@ export class StatusBarManager implements vscode.Disposable {
         this.port.text = `$(plug) ${port ?? vscode.l10n.t("No Port")}`;
     }
 
-    public setEnvironment(ready: boolean): void {
+    public setEnvironment(
+        ready: boolean,
+        framework: "espidf" | "esphal" = "espidf"
+    ): void {
+        if (framework === "esphal") {
+            this.environment.text = ready
+                ? `$(check) ${vscode.l10n.t("Rust Ready")}`
+                : `$(warning) ${vscode.l10n.t("Rust Not Ready")}`;
+            return;
+        }
+
         this.environment.text = ready
-            ? "$(check) IDF Ready"
-            : "$(warning) IDF Not Ready";
+            ? `$(check) ${vscode.l10n.t("IDF Ready")}`
+            : `$(warning) ${vscode.l10n.t("IDF Not Ready")}`;
     }
 
     public setActivity(activity: string): void {
+        if (activity === "Idle") {
+            this.activity.hide();
+            return;
+        }
+
         this.activity.text = `$(sync~spin) ${activity}`;
+        this.activity.show();
     }
 
     public dispose(): void {
