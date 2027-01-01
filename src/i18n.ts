@@ -41,6 +41,19 @@ const tr: Record<string, string> = {
     "System": "Sistem",
     "ESP-HAL · Rust": "ESP-HAL · Rust",
     "ESP-IDF · C/C++": "ESP-IDF · C/C++"
+    "Browse Components": "Bileşenlere Göz At",
+    "Check for Updates": "Güncellemeleri Denetle",
+    "Update All Components": "Tüm Bileşenleri Güncelle",
+    "Could not read component lock file": "Bileşen kilit dosyası okunamadı",
+    "No components installed": "Yüklü bileşen yok",
+    "Open an ESP-IDF project": "Bir ESP-IDF projesi açın",
+    "Marketplace": "Mağaza",
+    "Installed ({0})": "Yüklü ({0})",
+    "Add to Application": "Uygulamaya Ekle",
+    "Check / Update": "Denetle / Güncelle",
+    "Rollback to {0}": "{0} sürümüne geri dön",
+    "Uninstall": "Kaldır",
+    "{0} saved": "{0} kayıtlı sürüm",
 };
 
 export function t(message: string): string {
