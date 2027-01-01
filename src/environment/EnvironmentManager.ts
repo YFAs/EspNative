@@ -53,7 +53,7 @@ export class EnvironmentManager {
             try { await access(pythonEnvPath); exists = true; } catch { /* absent */ }
             if (exists) {
                 const confirmed = await this.pythonManager.confirmVenvRecreation();
-                if (!confirmed) throw new Error("Environment setup cancelled.");
+                if (!confirmed) throw new Error(vscode.l10n.t("Environment setup cancelled."));
             }
             await this.pythonManager.createVenv(
                 basePython.executable, pythonEnvPath, token
@@ -62,7 +62,7 @@ export class EnvironmentManager {
         }
 
         if (!venvValid) {
-            throw new Error("ESP-IDF Python virtual environment is invalid.");
+            throw new Error(vscode.l10n.t("ESP-IDF Python virtual environment is invalid."));
         }
 
         await this.idfManager.installPythonEnvironment(
@@ -109,14 +109,14 @@ export class EnvironmentManager {
         this.state = state;
 
         if (!report.healthy) {
-            throw new Error(`Environment setup completed with errors:\n${errors.join("\n")}`);
+            throw new Error(vscode.l10n.t("Environment setup completed with errors:\n{0}", errors.join("\n")));
         }
         return state;
     }
 
     public async doctor(token?: vscode.CancellationToken): Promise<DoctorReport> {
         if (!this.state?.idf || !this.state.paths || !this.state.variables) {
-            throw new Error("Environment is not configured. Run Setup Environment first.");
+            throw new Error(vscode.l10n.t("Environment is not configured. Run Setup ESP-IDF first."));
         }
         return this.doctorManager.run(
             this.state.idf, this.state.paths, this.state.variables, token
