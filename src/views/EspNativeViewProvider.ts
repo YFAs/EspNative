@@ -189,10 +189,16 @@ export class EspNativeViewProvider
                         icon: ready ? "check-circle" : "warning"
                     },
                     {
-                        label: "Setup Environment",
+                        label: "Setup ESP-IDF Environment",
                         kind: "action",
                         icon: "download",
                         command: "espNative.setupEnvironment"
+                    },
+                    {
+                        label: "Setup Rust Environment",
+                        kind: "action",
+                        icon: "package",
+                        command: "espNative.setupRustEnvironment"
                     },
                     {
                         label: "Run Diagnostics",
