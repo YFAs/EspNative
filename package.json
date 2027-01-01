@@ -39,6 +39,10 @@
           "name": "%espNative.view.sidebar%"
         },
         {
+          "id": "espNative.workspace",
+          "name": "%espNative.view.workspace%"
+        },
+        {
           "id": "espNative.components",
           "name": "%espNative.view.components%"
         }
@@ -136,6 +140,10 @@
       {
         "command": "espNative.checkComponentUpdates",
         "title": "%espNative.command.checkComponentUpdates%"
+      },
+      {
+        "command": "espNative.refreshWorkspace",
+        "title": "%espNative.command.refreshWorkspace%"
       }
     ],
     "menus": {
@@ -153,6 +161,11 @@
         {
           "command": "espNative.checkComponentUpdates",
           "when": "view == espNative.components",
+          "group": "navigation"
+        },
+        {
+          "command": "espNative.refreshWorkspace",
+          "when": "view == espNative.workspace",
           "group": "navigation"
         }
       ]
@@ -245,6 +258,21 @@
           ],
           "default": "espidf",
           "description": "%espNative.settings.framework.description%"
+        },
+        "espNative.language": {
+          "type": "string",
+          "enum": [
+            "en",
+            "tr",
+            "system"
+          ],
+          "default": "en",
+          "enumDescriptions": [
+            "Use English in the ESP Native interface.",
+            "Türkçe arayüzü kullan.",
+            "Follow the Visual Studio Code display language."
+          ],
+          "description": "Language used by the ESP Native interface."
         }
       }
     }
