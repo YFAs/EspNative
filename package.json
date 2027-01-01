@@ -236,6 +236,15 @@
           ],
           "default": "ssd",
           "description": "Select build storage backend."
+        },
+        "espNative.framework": {
+          "type": "string",
+          "enum": [
+            "espidf",
+            "esphal"
+          ],
+          "default": "espidf",
+          "description": "Project framework detected or selected by ESP Native."
         }
       }
     }
