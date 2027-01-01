@@ -1,11 +1,12 @@
 import * as path from "node:path";
-import { access, mkdir, readFile, rename, rm } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { access, mkdir, readFile, readdir, rename, rm } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
 import * as vscode from "vscode";
 import { ProcessRunner } from "../core/ProcessRunner";
 import { PythonManager } from "./PythonManager";
 import { EnvironmentManager } from "./EnvironmentManager";
 import { StatusBarManager } from "../statusbar/StatusBarManager";
+import { loadMarketplaceRegistry, isToolAllowed, isVersionAllowed, type MarketplaceRegistry } from "../marketplace/MarketplaceRegistry";
 
 interface EspIdfRelease {
     readonly tag_name: string;
@@ -38,6 +39,14 @@ interface PythonVersionChoice {
     readonly version: string;
 }
 
+export interface InstalledEnvironmentItem {
+    readonly category: "ESP-IDF SDK" | "Python Runtime" | "ESP-IDF Tool";
+    readonly name: string;
+    readonly version: string;
+    readonly path: string;
+    readonly active: boolean;
+}
+
 export class EnvironmentToolsMarketplace implements vscode.Disposable {
     private readonly pythonManager: PythonManager;
     private readonly command: vscode.Disposable;
@@ -51,7 +60,8 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         this.pythonManager = new PythonManager(runner);
         this.command = vscode.commands.registerCommand(
             "espNative.browseEnvironmentTools",
-            () => this.browse().catch(error => this.showError(error))
+            (category?: string, toolName?: string) =>
+                this.browse(category, toolName).catch(error => this.showError(error))
         );
     }
 
@@ -97,6 +107,93 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         return response.json() as Promise<unknown>;
     }
 
+    private async fetchUpstreamText(url: string): Promise<string> {
+        const target = new URL(url);
+        if (target.protocol !== "https:" || target.hostname !== "raw.githubusercontent.com") {
+            throw new Error("Environment Marketplace rejected an untrusted upstream checksum URL.");
+        }
+        const response = await fetch(target, {
+            headers: { "User-Agent": "ESP-Native-VSCode" },
+            signal: AbortSignal.timeout(20000)
+        });
+        if (!response.ok || new URL(response.url).hostname !== "raw.githubusercontent.com") {
+            throw new Error("Official ESP-IDF checksum metadata request failed: HTTP " + response.status);
+        }
+        return response.text();
+    }
+
+    private async verifyOfficialToolChecksumMetadata(
+        idfPath: string,
+        toolName: string,
+        versionName: string,
+        platform: string
+    ): Promise<{ readonly sha256: string; readonly size: number; readonly url: string; readonly commit: string; readonly toolsJsonSha256: string }> {
+        const idfVersion = await this.readIdfVersion(idfPath);
+        const tag = "v" + idfVersion;
+        const commitData = await this.fetchJson(
+            "https://api.github.com/repos/espressif/esp-idf/commits/" + encodeURIComponent(tag)
+        ) as { sha?: unknown };
+
+        if (typeof commitData.sha !== "string" || !/^[a-f0-9]{40}$/i.test(commitData.sha)) {
+            throw new Error("Official Espressif metadata did not return a valid commit for " + tag + ".");
+        }
+
+        const upstreamText = await this.fetchUpstreamText(
+            "https://raw.githubusercontent.com/espressif/esp-idf/" +
+            commitData.sha + "/tools/tools.json"
+        );
+        const localText = await readFile(path.join(idfPath, "tools", "tools.json"), "utf8");
+        const upstreamDigest = createHash("sha256").update(upstreamText, "utf8").digest("hex");
+        const localDigest = createHash("sha256").update(localText, "utf8").digest("hex");
+
+        if (localDigest !== upstreamDigest) {
+            throw new Error(
+                "Local tools/tools.json does not match the original Espressif ESP-IDF " + tag +
+                " metadata. Local SHA-256: " + localDigest +
+                "; official SHA-256: " + upstreamDigest +
+                ". Tool installation was blocked."
+            );
+        }
+
+        const manifest = JSON.parse(upstreamText) as ToolManifest;
+        if (!Array.isArray(manifest.tools)) {
+            throw new Error("Official Espressif tools.json has an invalid schema.");
+        }
+        const definition = manifest.tools.find(item => item.name === toolName);
+        const version = definition?.versions?.find(item => item.name === versionName);
+        const platformData = version?.[platform];
+        if (typeof platformData !== "object" || platformData === null) {
+            throw new Error(
+                "Official Espressif tools.json has no " + platform + " download for " +
+                toolName + "@" + versionName + "."
+            );
+        }
+
+        const download = platformData as Record<string, unknown>;
+        if (
+            typeof download.sha256 !== "string" ||
+            !/^[a-f0-9]{64}$/i.test(download.sha256) ||
+            typeof download.size !== "number" ||
+            !Number.isSafeInteger(download.size) ||
+            download.size <= 0 ||
+            typeof download.url !== "string"
+        ) {
+            throw new Error("Official Espressif metadata has an invalid SHA-256 download record.");
+        }
+        const downloadUrl = new URL(download.url);
+        if (downloadUrl.protocol !== "https:") {
+            throw new Error("Official Espressif tool metadata contains a non-HTTPS download URL.");
+        }
+
+        return {
+            sha256: download.sha256.toLowerCase(),
+            size: download.size,
+            url: downloadUrl.toString(),
+            commit: commitData.sha,
+            toolsJsonSha256: upstreamDigest
+        };
+    }
+
     private async runProgress<T>(
         title: string,
         operation: (token: vscode.CancellationToken) => Promise<T>
@@ -107,33 +204,48 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         );
     }
 
-    private async browse(): Promise<void> {
-        const choice = await vscode.window.showQuickPick(
-            [
-                { label: "ESP-IDF SDK", description: vscode.l10n.t("Install another official ESP-IDF release side by side."), value: "idf" },
-                { label: "Python Runtime", description: vscode.l10n.t("Install and select a Python version for ESP-IDF."), value: "python" },
-                { label: vscode.l10n.t("ESP-IDF Tools"), description: vscode.l10n.t("Manage Ninja, CMake, compiler toolchains and other IDF tools."), value: "tools" }
-            ],
-            { title: vscode.l10n.t("Environment Tools Marketplace"), placeHolder: vscode.l10n.t("Choose an environment tool category"), matchOnDescription: true }
-        );
-        if (!choice) return;
-        if (choice.value === "idf") await this.browseIdf();
-        else if (choice.value === "python") await this.browsePython();
-        else await this.browseIdfTools();
+    private async browse(category?: string, toolName?: string): Promise<void> {
+        const snapshot = await loadMarketplaceRegistry();
+        const availableCategories = [
+            { label: "ESP-IDF SDK", description: vscode.l10n.t("Install another official ESP-IDF release side by side."), value: "idf" },
+            { label: "Python Runtime", description: vscode.l10n.t("Install and select a Python version for ESP-IDF."), value: "python" },
+            { label: vscode.l10n.t("ESP-IDF Tools"), description: vscode.l10n.t("Manage Ninja, CMake, compiler toolchains and other IDF tools."), value: "tools" }
+        ];
+        const selectedCategory = category
+            ? availableCategories.find(item => item.value === category)
+            : await vscode.window.showQuickPick(
+                availableCategories,
+                { title: vscode.l10n.t("Unified ESP Native Marketplace"), placeHolder: vscode.l10n.t("Choose a development tool category"), matchOnDescription: true }
+            );
+        if (!selectedCategory) return;
+
+        if (selectedCategory.value === "idf") {
+            await this.browseIdf(snapshot.registry);
+        } else if (selectedCategory.value === "python") {
+            await this.browsePython(snapshot.registry);
+        } else {
+            await this.browseIdfTools(snapshot.registry, toolName);
+        }
     }
 
-    private async browseIdf(): Promise<void> {
+    private async browseIdf(registry: MarketplaceRegistry): Promise<void> {
         const paths = this.getPaths();
         const releases = await this.runProgress(
             vscode.l10n.t("Loading official ESP-IDF releases"),
             async () => {
                 const data = await this.fetchJson("https://api.github.com/repos/espressif/esp-idf/releases?per_page=100");
                 if (!Array.isArray(data)) throw new Error("Unexpected ESP-IDF release metadata.");
-                return (data as EspIdfRelease[]).filter(item =>
-                    item && typeof item.tag_name === "string" &&
-                    /^v\d+\.\d+\.\d+$/.test(item.tag_name) &&
-                    item.draft !== true && item.prerelease !== true
-                );
+                return (data as EspIdfRelease[]).filter(item => {
+                    if (
+                        !item || typeof item.tag_name !== "string" ||
+                        !/^v\d+\.\d+\.\d+$/.test(item.tag_name) ||
+                        item.draft === true || item.prerelease === true
+                    ) return false;
+                    return isVersionAllowed(
+                        item.tag_name.replace(/^v/, ""),
+                        registry.environment.espIdf
+                    );
+                });
             }
         );
         if (releases.length === 0) throw new Error(vscode.l10n.t("No stable ESP-IDF releases were returned."));
@@ -237,13 +349,15 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         return major + "." + minor + "." + patch;
     }
 
-    private async browsePython(): Promise<void> {
+    private async browsePython(registry: MarketplaceRegistry): Promise<void> {
         if (process.platform !== "win32") {
             throw new Error(vscode.l10n.t("Python runtime installation through the official Python Install Manager is currently supported on Windows only."));
         }
         const paths = this.getPaths();
         const manager = await this.findPythonManager();
-        const versions = manager.versions;
+        const versions = manager.versions.filter(item =>
+            isVersionAllowed(item.version, registry.environment.python)
+        );
         if (versions.length === 0) throw new Error(vscode.l10n.t("The Python Install Manager did not return any installable Python versions."));
         const current = paths.pythonPath
             ? await this.pythonManager.discover(paths.pythonPath).catch(() => undefined)
@@ -358,7 +472,7 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         throw new Error("This operating system is not supported by the ESP-IDF tool catalog.");
     }
 
-    private async browseIdfTools(): Promise<void> {
+    private async browseIdfTools(registry: MarketplaceRegistry, preferredToolName?: string): Promise<void> {
         const paths = this.getPaths();
         const manifestPath = path.join(paths.idfPath, "tools", "tools.json");
         const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as ToolManifest;
@@ -368,9 +482,14 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         const target = this.config().get<string>("target", "esp32s3");
         const tools: ToolDefinition[] = manifestTools.filter(tool =>
             tool.install !== "never" &&
+            (!preferredToolName || tool.name === preferredToolName) &&
             (!tool.supported_targets?.length || tool.supported_targets.includes("all") || tool.supported_targets.includes(target)) &&
             Array.isArray(tool.versions) &&
-            tool.versions.some(version => version.name && typeof version[platform] === "object")
+            tool.versions.some(version =>
+                version.name &&
+                isToolAllowed(tool.name, version.name, registry.environment.idfTools) &&
+                typeof version[platform] === "object"
+            )
         );
         const selectedVersions = this.config().get<Record<string, string>>("toolVersions", {});
         const selectedTool = await vscode.window.showQuickPick(
@@ -391,7 +510,10 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         );
         if (!selectedTool) return;
         const versions: ToolVersion[] = [...(selectedTool.tool.versions ?? [])]
-            .filter((version: ToolVersion) => typeof version[platform] === "object")
+            .filter((version: ToolVersion) =>
+                isToolAllowed(selectedTool.tool.name, version.name, registry.environment.idfTools) &&
+                typeof version[platform] === "object"
+            )
             .sort((a, b) => {
                 if (a.status === "recommended" && b.status !== "recommended") return -1;
                 if (b.status === "recommended" && a.status !== "recommended") return 1;
@@ -408,6 +530,24 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
             { title: vscode.l10n.t("Select {0} version", selectedTool.tool.name), placeHolder: vscode.l10n.t("Choose the version to install or activate") }
         );
         if (!selected) return;
+
+        const officialChecksum = await this.verifyOfficialToolChecksumMetadata(
+            paths.idfPath,
+            selectedTool.tool.name,
+            selected.version,
+            platform
+        );
+        this.output.appendLine(
+            "[CHECKSUM] Verified official Espressif tools.json for ESP-IDF " +
+            await this.readIdfVersion(paths.idfPath) +
+            " (SHA-256 " + officialChecksum.toolsJsonSha256 + ")."
+        );
+        this.output.appendLine(
+            "[CHECKSUM] " + selectedTool.tool.name + "@" + selected.version +
+            " original download SHA-256: " + officialChecksum.sha256 +
+            "; expected size: " + officialChecksum.size +
+            " bytes; source: " + officialChecksum.url
+        );
 
         const versionPath = path.join(paths.toolsPath, "tools", selectedTool.tool.name, selected.version);
         const isInstalled = await access(versionPath).then(() => true, () => false);
@@ -491,6 +631,90 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         this.status.setEnvironment(state.ready, "espidf");
         this.output.appendLine("[ENVIRONMENT MARKETPLACE] Activated ESP-IDF " + state.idf?.version + " with Python " + state.python?.version + ".");
         void vscode.window.showInformationMessage(vscode.l10n.t("Environment versions were installed and activated."));
+    }
+
+    public async getInstalledInventory(): Promise<InstalledEnvironmentItem[]> {
+        const config = this.config();
+        const idfPath = config.get<string>("idfPath", "");
+        const toolsPath = config.get<string>("toolsPath", "");
+        const pythonPath = config.get<string>("pythonPath", "");
+        const pythonEnvPath = config.get<string>("pythonEnvPath", path.join(toolsPath, "python_env", "idf"));
+        const items: InstalledEnvironmentItem[] = [];
+        if (!idfPath && !toolsPath) return items;
+
+        const selectedTools = config.get<Record<string, string>>("toolVersions", {});
+
+        if (idfPath) {
+            const sdkCandidates = new Set<string>([path.resolve(idfPath)]);
+            const sdkParent = path.dirname(path.resolve(idfPath));
+            const entries = await readdir(sdkParent, { withFileTypes: true }).catch(() => []);
+            for (const entry of entries) {
+                if (entry.isDirectory() && /^esp-idf(?:-\d+\.\d+\.\d+)?$/i.test(entry.name)) {
+                    sdkCandidates.add(path.join(sdkParent, entry.name));
+                }
+            }
+            for (const candidate of sdkCandidates) {
+                const version = await this.readIdfVersion(candidate).catch(() => undefined);
+                if (version) {
+                    items.push({
+                        category: "ESP-IDF SDK",
+                        name: "ESP-IDF",
+                        version,
+                        path: candidate,
+                        active: path.resolve(candidate).toLowerCase() === path.resolve(idfPath).toLowerCase()
+                    });
+                }
+            }
+        }
+
+        const pythonCandidates = new Set<string>();
+        if (pythonPath) pythonCandidates.add(path.resolve(pythonPath));
+        const runtimeRoot = path.join(path.dirname(path.resolve(pythonEnvPath)), "runtimes");
+        const runtimeDirectories = await readdir(runtimeRoot, { withFileTypes: true }).catch(() => []);
+        for (const entry of runtimeDirectories) {
+            if (entry.isDirectory()) {
+                pythonCandidates.add(path.join(runtimeRoot, entry.name, "python.exe"));
+                pythonCandidates.add(path.join(runtimeRoot, entry.name, "bin", "python3"));
+            }
+        }
+        for (const executable of pythonCandidates) {
+            const info = await this.pythonManager.discover(executable).catch(() => undefined);
+            if (info) {
+                items.push({
+                    category: "Python Runtime",
+                    name: "Python",
+                    version: info.version,
+                    path: executable,
+                    active: !!pythonPath && path.resolve(executable).toLowerCase() === path.resolve(pythonPath).toLowerCase()
+                });
+            }
+        }
+
+        if (toolsPath && idfPath) {
+            const manifest = JSON.parse(await readFile(path.join(idfPath, "tools", "tools.json"), "utf8")) as ToolManifest;
+            if (Array.isArray(manifest.tools)) {
+                for (const tool of manifest.tools) {
+                    const toolRoot = path.join(toolsPath, "tools", tool.name);
+                    const versions = await readdir(toolRoot, { withFileTypes: true }).catch(() => []);
+                    for (const entry of versions) {
+                        if (!entry.isDirectory()) continue;
+                        items.push({
+                            category: "ESP-IDF Tool",
+                            name: tool.name,
+                            version: entry.name,
+                            path: path.join(toolRoot, entry.name),
+                            active: selectedTools[tool.name] === entry.name
+                        });
+                    }
+                }
+            }
+        }
+
+        return items.sort((a, b) =>
+            a.category.localeCompare(b.category) ||
+            a.name.localeCompare(b.name) ||
+            a.version.localeCompare(b.version, undefined, { numeric: true })
+        );
     }
 
     public dispose(): void {
