@@ -26,6 +26,7 @@ Read the [Rust ESP-HAL workflow](user-guide/rust-esphal.md). It explains rustup,
 - [Activity Bar](user-guide/activity-bar.md)
 - [Workspace file explorer](user-guide/workspace-view.md)
 - [Unified Marketplace](user-guide/environment-tools-marketplace.md) — components, SDKs, Python runtimes, toolchains and integrity verification
+- [Component package operations](user-guide/component-marketplace.md) — dependencies, installation, update, rollback and project integration
 
 ### Tuning build performance
 
