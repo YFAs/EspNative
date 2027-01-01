@@ -642,7 +642,9 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         const idfPath = config.get<string>("idfPath", "");
         const toolsPath = config.get<string>("toolsPath", "");
         const pythonPath = config.get<string>("pythonPath", "");
-        const pythonEnvPath = config.get<string>("pythonEnvPath", path.join(toolsPath, "python_env", "idf"));
+        const configuredPythonEnv = config.get<string>("pythonEnvPath", "");
+        const pythonEnvPath = configuredPythonEnv ||
+            path.join(toolsPath, "python_env", "idf");
         const items: InstalledEnvironmentItem[] = [];
         if (!idfPath && !toolsPath) return items;
 
