@@ -293,5 +293,6 @@
   "Activating selected environment versions": "Seçilen ortam sürümleri etkinleştiriliyor",
   "Environment versions were installed and activated.": "Ortam sürümleri yüklendi ve etkinleştirildi.",
   "Configure espNative.idfPath and espNative.toolsPath before using the Environment Tools Marketplace.": "Geliştirme Ortamı Araçları Mağazası'nı kullanmadan önce espNative.idfPath ve espNative.toolsPath ayarlarını yapın.",
-  "Setting up ESP-IDF environment": "ESP-IDF ortamı hazırlanıyor"
+  "Setting up ESP-IDF environment": "ESP-IDF ortamı hazırlanıyor",
+  "Some selected tool versions are unavailable in the chosen ESP-IDF SDK and were cleared: {0}": "Seçilen bazı araç sürümleri bu ESP-IDF SDK'sında kullanılamıyor ve temizlendi: {0}"
 }

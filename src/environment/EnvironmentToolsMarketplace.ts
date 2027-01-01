@@ -363,9 +363,10 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         const manifestPath = path.join(paths.idfPath, "tools", "tools.json");
         const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as ToolManifest;
         if (!Array.isArray(manifest.tools)) throw new Error("ESP-IDF tools.json is invalid.");
+        const manifestTools = manifest.tools as readonly ToolDefinition[];
         const platform = this.platformKey();
         const target = this.config().get<string>("target", "esp32s3");
-        const tools = manifest.tools.filter(tool =>
+        const tools: ToolDefinition[] = manifestTools.filter(tool =>
             tool.install !== "never" &&
             (!tool.supported_targets?.length || tool.supported_targets.includes("all") || tool.supported_targets.includes(target)) &&
             Array.isArray(tool.versions) &&
@@ -389,8 +390,8 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
             { title: vscode.l10n.t("Select ESP-IDF tool"), placeHolder: vscode.l10n.t("Search Ninja, CMake, compiler toolchains and more"), matchOnDescription: true, matchOnDetail: true }
         );
         if (!selectedTool) return;
-        const versions = (selectedTool.tool.versions ?? [])
-            .filter(version => typeof version[platform] === "object")
+        const versions: ToolVersion[] = [...(selectedTool.tool.versions ?? [])]
+            .filter((version: ToolVersion) => typeof version[platform] === "object")
             .sort((a, b) => {
                 if (a.status === "recommended" && b.status !== "recommended") return -1;
                 if (b.status === "recommended" && a.status !== "recommended") return 1;
@@ -447,7 +448,8 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         if (!Array.isArray(manifest.tools)) throw new Error("ESP-IDF tools.json is invalid.");
         const platform = this.platformKey();
         const target = config.get<string>("target", "esp32s3");
-        const definitions = new Map(manifest.tools.map(tool => [tool.name, tool]));
+        const manifestTools = manifest.tools as readonly ToolDefinition[];
+        const definitions = new Map(manifestTools.map((tool: ToolDefinition) => [tool.name, tool]));
         const compatible: Record<string, string> = {};
         const removed: string[] = [];
         for (const [name, version] of Object.entries(selected)) {
@@ -455,7 +457,7 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
             const supportsTarget = !definition?.supported_targets?.length ||
                 definition.supported_targets.includes("all") ||
                 definition.supported_targets.includes(target);
-            const supportsVersion = definition?.versions?.some(item =>
+            const supportsVersion = definition?.versions?.some((item: ToolVersion) =>
                 item.name === version && typeof item[platform] === "object"
             ) === true;
             if (supportsTarget && supportsVersion) compatible[name] = version;
