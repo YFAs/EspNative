@@ -1,0 +1,342 @@
+import * as path from "node:path";
+import {
+    access,
+    mkdir,
+    writeFile
+} from "node:fs/promises";
+import * as vscode from "vscode";
+import { ProcessRunner } from "../core/ProcessRunner";
+
+type ProjectFramework = "esphal" | "espidf";
+type ProjectTarget = "esp32s3" | "esp32c3";
+type EspHalRuntime = "bare-metal" | "embassy";
+
+interface ProjectSelection {
+    readonly framework: ProjectFramework;
+    readonly target: ProjectTarget;
+    readonly runtime?: EspHalRuntime;
+    readonly name: string;
+    readonly parentDirectory: string;
+}
+
+export class ProjectCreationManager implements vscode.Disposable {
+    private readonly disposables: vscode.Disposable[] = [];
+
+    public constructor(
+        private readonly runner: ProcessRunner,
+        private readonly output: vscode.OutputChannel
+    ) {
+        this.disposables.push(
+            vscode.commands.registerCommand(
+                "espNative.createProject",
+                () => this.createProject()
+            )
+        );
+    }
+
+    private async createProject(): Promise<void> {
+        const selection = await this.collectSelection();
+        if (!selection) {
+            return;
+        }
+
+        const destination = path.join(
+            selection.parentDirectory,
+            selection.name
+        );
+
+        try {
+            await access(destination);
+            throw new Error(
+                `The destination already exists: ${destination}`
+            );
+        } catch (error) {
+            if (error instanceof Error &&
+                "code" in error &&
+                error.code !== "ENOENT") {
+                throw error;
+            }
+        }
+
+        if (selection.framework === "esphal") {
+            await this.createEspHalProject(selection, destination);
+        } else {
+            await this.createEspIdfProject(selection, destination);
+        }
+
+        const open = await vscode.window.showInformationMessage(
+            `Project created: ${destination}`,
+            "Open Project"
+        );
+
+        if (open === "Open Project") {
+            await vscode.commands.executeCommand(
+                "vscode.openFolder",
+                vscode.Uri.file(destination),
+                true
+            );
+        }
+    }
+
+    private async collectSelection(): Promise<ProjectSelection | undefined> {
+        const framework = await vscode.window.showQuickPick(
+            [
+                {
+                    label: "ESP-HAL",
+                    description: "Rust / no_std",
+                    value: "esphal" as const
+                },
+                {
+                    label: "ESP-IDF",
+                    description: "C / C++",
+                    value: "espidf" as const
+                }
+            ],
+            {
+                title: "Create ESP Native Project",
+                placeHolder: "Select project framework"
+            }
+        );
+
+        if (!framework) {
+            return undefined;
+        }
+
+        const target = await vscode.window.showQuickPick(
+            [
+                { label: "ESP32-S3", value: "esp32s3" as const },
+                { label: "ESP32-C3", value: "esp32c3" as const }
+            ],
+            {
+                title: "Target Chip",
+                placeHolder: "Select the ESP32 target"
+            }
+        );
+
+        if (!target) {
+            return undefined;
+        }
+
+        let runtime: EspHalRuntime | undefined;
+
+        if (framework.value === "esphal") {
+            const selectedRuntime = await vscode.window.showQuickPick(
+                [
+                    {
+                        label: "Bare-metal",
+                        description: "No Embassy executor or RTOS layer",
+                        value: "bare-metal" as const
+                    },
+                    {
+                        label: "Embassy async",
+                        description: "Async runtime using esp-rtos Embassy support",
+                        value: "embassy" as const
+                    }
+                ],
+                {
+                    title: "ESP-HAL Runtime",
+                    placeHolder: "Select runtime model"
+                }
+            );
+
+            if (!selectedRuntime) {
+                return undefined;
+            }
+
+            runtime = selectedRuntime.value;
+        } else {
+            const confirmed = await vscode.window.showQuickPick(
+                [
+                    {
+                        label: "FreeRTOS",
+                        description: "Standard ESP-IDF runtime",
+                        value: true
+                    }
+                ],
+                {
+                    title: "ESP-IDF Runtime",
+                    placeHolder: "ESP-IDF uses FreeRTOS"
+                }
+            );
+
+            if (!confirmed) {
+                return undefined;
+            }
+        }
+
+        const name = await vscode.window.showInputBox({
+            title: "Project Name",
+            prompt: "Use letters, numbers, underscores or hyphens; start with a letter.",
+            placeHolder: "my_esp_project",
+            validateInput: value => {
+                const trimmed = value.trim();
+                return /^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(trimmed)
+                    ? undefined
+                    : "Enter 1–48 characters, starting with a letter.";
+            }
+        });
+
+        if (name === undefined) {
+            return undefined;
+        }
+
+        const folders = await vscode.window.showOpenDialog({
+            title: "Select Parent Directory",
+            canSelectFiles: false,
+            canSelectFolders: true,
+            canSelectMany: false,
+            openLabel: "Create Project Here"
+        });
+
+        if (!folders?.[0]) {
+            return undefined;
+        }
+
+        return {
+            framework: framework.value,
+            target: target.value,
+            runtime,
+            name: name.trim(),
+            parentDirectory: folders[0].fsPath
+        };
+    }
+
+    private async createEspHalProject(
+        selection: ProjectSelection,
+        destination: string
+    ): Promise<void> {
+        const args = [
+            "--headless",
+            "--option",
+            selection.target
+        ];
+
+        if (selection.runtime === "embassy") {
+            args.push("--option", "embassy");
+        }
+
+        args.push(selection.name);
+
+        this.output.appendLine(
+            `[PROJECT] Generating ESP-HAL project (${selection.target}, ${selection.runtime}).`
+        );
+        this.output.appendLine(
+            `> esp-generate ${args.join(" ")}`
+        );
+
+        const result = await this.runner.run({
+            command: "esp-generate",
+            args,
+            cwd: selection.parentDirectory,
+            env: process.env,
+            maxOutputCharacters: 500_000,
+            onOutput: (_stream, data) => this.output.append(data)
+        });
+
+        if (result.exitCode !== 0) {
+            throw new Error(
+                "ESP-HAL project generation failed. Check the ESP Native output."
+            );
+        }
+
+        try {
+            await access(path.join(destination, "Cargo.toml"));
+        } catch {
+            throw new Error(
+                "esp-generate completed but the expected Cargo.toml was not found."
+            );
+        }
+    }
+
+    private async createEspIdfProject(
+        selection: ProjectSelection,
+        destination: string
+    ): Promise<void> {
+        this.output.appendLine(
+            `[PROJECT] Creating ESP-IDF project (${selection.target}, FreeRTOS).`
+        );
+
+        await mkdir(path.join(destination, "main"), {
+            recursive: true
+        });
+
+        await writeFile(
+            path.join(destination, "CMakeLists.txt"),
+            [
+                "cmake_minimum_required(VERSION 3.16)",
+                "",
+                "include($ENV{IDF_PATH}/tools/cmake/project.cmake)",
+                `project(${selection.name})`,
+                ""
+            ].join("\n"),
+            "utf8"
+        );
+
+        await writeFile(
+            path.join(destination, "main", "CMakeLists.txt"),
+            [
+                'idf_component_register(SRCS "main.c"',
+                '                       INCLUDE_DIRS ".")',
+                ""
+            ].join("\n"),
+            "utf8"
+        );
+
+        await writeFile(
+            path.join(destination, "main", "main.c"),
+            [
+                '#include "freertos/FreeRTOS.h"',
+                '#include "freertos/task.h"',
+                '#include "esp_log.h"',
+                "",
+                'static const char *TAG = "app";',
+                "",
+                "void app_main(void)",
+                "{",
+                '    ESP_LOGI(TAG, "ESP Native ESP-IDF project is running.");',
+                "    while (1) {",
+                "        vTaskDelay(pdMS_TO_TICKS(1000));",
+                "    }",
+                "}",
+                ""
+            ].join("\n"),
+            "utf8"
+        );
+
+        await writeFile(
+            path.join(destination, "README.md"),
+            [
+                `# ${selection.name}`,
+                "",
+                `- Framework: ESP-IDF`,
+                `- Target: ${selection.target}`,
+                "- Runtime: FreeRTOS",
+                "",
+                "## Build",
+                "",
+                "Open this folder in ESP Native, select the target if needed, then run Build.",
+                ""
+            ].join("\n"),
+            "utf8"
+        );
+
+        await writeFile(
+            path.join(destination, ".gitignore"),
+            [
+                "build/",
+                "sdkconfig",
+                "sdkconfig.old",
+                ".esp-native/",
+                ""
+            ].join("\n"),
+            "utf8"
+        );
+    }
+
+    public dispose(): void {
+        for (const disposable of this.disposables) {
+            disposable.dispose();
+        }
+        this.disposables.length = 0;
+    }
+}
