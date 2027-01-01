@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { t } from "../i18n";
 import {
     ComponentMarketplace,
     type InstalledComponent
@@ -7,6 +8,7 @@ import {
 interface ComponentNode {
     label: string;
     kind: "section" | "action" | "component";
+    expanded?: boolean;
     description?: string;
     icon?: string;
     command?: string;
@@ -21,10 +23,15 @@ export class ComponentViewProvider
         new vscode.EventEmitter<ComponentNode | undefined | void>();
 
     public readonly onDidChangeTreeData = this.emitter.event;
+    private readonly configListener: vscode.Disposable;
 
     public constructor(
         private readonly marketplace: ComponentMarketplace
-    ) {}
+    ) {
+        this.configListener = vscode.workspace.onDidChangeConfiguration(event => {
+            if (event.affectsConfiguration("espNative.language")) this.refresh();
+        });
+    }
 
     public refresh(): void {
         this.emitter.fire();
@@ -32,7 +39,9 @@ export class ComponentViewProvider
 
     public getTreeItem(element: ComponentNode): vscode.TreeItem {
         const collapsible = element.kind === "section"
-            ? vscode.TreeItemCollapsibleState.Expanded
+            ? element.expanded
+                ? vscode.TreeItemCollapsibleState.Expanded
+                : vscode.TreeItemCollapsibleState.Collapsed
             : element.kind === "component" && (element.children?.length ?? 0) > 0
                 ? vscode.TreeItemCollapsibleState.Collapsed
                 : vscode.TreeItemCollapsibleState.None;
@@ -72,19 +81,19 @@ export class ComponentViewProvider
 
         const marketplaceActions: ComponentNode[] = [
             {
-                label: "Browse Components",
+                label: t("Browse Components"),
                 kind: "action",
                 icon: "search",
                 command: "espNative.browseComponents"
             },
             {
-                label: "Check for Updates",
+                label: vscode.l10n.t("Check for Updates"),
                 kind: "action",
                 icon: "refresh-cw",
                 command: "espNative.checkComponentUpdates"
             },
             {
-                label: "Update All Components",
+                label: vscode.l10n.t("Update All Components"),
                 kind: "action",
                 icon: "arrow-up-circle",
                 command: "espNative.updateAllComponents"
@@ -93,7 +102,7 @@ export class ComponentViewProvider
 
         const installedNodes: ComponentNode[] = loadError
             ? [{
-                label: "Could not read component lock file",
+                label: vscode.l10n.t("Could not read component lock file"),
                 kind: "action",
                 description: loadError,
                 icon: "warning"
@@ -101,20 +110,20 @@ export class ComponentViewProvider
             : installed.length > 0
                 ? installed.map(component => this.createInstalledNode(component))
                 : [{
-                    label: workspace ? "No components installed" : "Open an ESP-IDF project",
+                    label: workspace ? vscode.l10n.t("No components installed") : vscode.l10n.t("Open an ESP-IDF project"),
                     kind: "action",
                     icon: "info"
                 }];
 
         return [
             {
-                label: "MARKETPLACE",
+                label: vscode.l10n.t("Marketplace"),
                 kind: "section",
                 icon: "cloud",
                 children: marketplaceActions
             },
             {
-                label: "INSTALLED (" + installed.length + ")",
+                label: vscode.l10n.t("Installed ({0})", installed.length),
                 kind: "section",
                 icon: "package",
                 children: installedNodes
@@ -126,14 +135,14 @@ export class ComponentViewProvider
         const savedVersions = component.history?.length ?? 0;
         const children: ComponentNode[] = [
             {
-                label: "Add to Application",
+                label: vscode.l10n.t("Add to Application"),
                 kind: "action",
                 icon: "file-code",
                 command: "espNative.addComponentToApplication",
                 arguments: [component.id]
             },
             {
-                label: "Check / Update",
+                label: vscode.l10n.t("Check / Update"),
                 kind: "action",
                 icon: "arrow-up-circle",
                 command: "espNative.updateComponent",
@@ -144,7 +153,7 @@ export class ComponentViewProvider
         if (savedVersions > 0) {
             const previous = component.history![savedVersions - 1];
             children.push({
-                label: "Rollback to " + previous.version,
+                label: vscode.l10n.t("Rollback to {0}", previous.version),
                 kind: "action",
                 icon: "history",
                 command: "espNative.rollbackComponent",
@@ -153,7 +162,7 @@ export class ComponentViewProvider
         }
 
         children.push({
-            label: "Uninstall",
+            label: vscode.l10n.t("Uninstall"),
             kind: "action",
             icon: "trash-2",
             command: "espNative.uninstallComponent",
@@ -163,13 +172,14 @@ export class ComponentViewProvider
         return {
             label: component.name,
             kind: "component",
-            description: component.version + (savedVersions > 0 ? " · " + savedVersions + " saved" : ""),
+            description: component.version + (savedVersions > 0 ? " · " + vscode.l10n.t("{0} saved", savedVersions) : ""),
             icon: "package-check",
             children
         };
     }
 
     public dispose(): void {
+        this.configListener.dispose();
         this.emitter.dispose();
     }
 }

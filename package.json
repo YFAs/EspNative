@@ -1,7 +1,7 @@
 {
   "name": "esp-native",
   "displayName": "ESP Native",
-  "description": "Native, security-conscious ESP-IDF workflow for ESP32-S3 and ESP32-C3.",
+  "description": "Native ESP-IDF and Rust ESP-HAL workflow for ESP32-S3 and ESP32-C3.",
   "version": "0.1.0",
   "publisher": "local",
   "license": "MIT",
@@ -19,14 +19,15 @@
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "vscode:prepublish": "npm run compile"
+    "vscode:prepublish": "npm run compile",
+    "cli": "node ./out/cli.js"
   },
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
           "id": "espNative",
-          "title": "ESP Native",
+          "title": "%espNative.activitybar.title%",
           "icon": "resources/esp-native.svg"
         }
       ]
@@ -35,98 +36,114 @@
       "espNative": [
         {
           "id": "espNative.sidebar",
-          "name": "ESP Native"
+          "name": "%espNative.view.sidebar%"
+        },
+        {
+          "id": "espNative.workspace",
+          "name": "%espNative.view.workspace%"
         },
         {
           "id": "espNative.components",
-          "name": "Components"
+          "name": "%espNative.view.components%"
         }
       ]
     },
     "commands": [
       {
+        "command": "espNative.createProject",
+        "title": "%espNative.command.createProject%"
+      },
+      {
         "command": "espNative.setupEnvironment",
-        "title": "ESP Native: Setup Environment"
+        "title": "%espNative.command.setupEnvironment%"
+      },
+      {
+        "command": "espNative.setupRustEnvironment",
+        "title": "%espNative.command.setupRustEnvironment%"
       },
       {
         "command": "espNative.selectTarget",
-        "title": "ESP Native: Select Target"
+        "title": "%espNative.command.selectTarget%"
       },
       {
         "command": "espNative.selectPort",
-        "title": "ESP Native: Select Serial Port"
+        "title": "%espNative.command.selectPort%"
       },
       {
         "command": "espNative.build",
-        "title": "ESP Native: Build"
+        "title": "%espNative.command.build%"
       },
       {
         "command": "espNative.flash",
-        "title": "ESP Native: Flash"
+        "title": "%espNative.command.flash%"
       },
       {
         "command": "espNative.monitor",
-        "title": "ESP Native: Monitor"
+        "title": "%espNative.command.monitor%"
       },
       {
         "command": "espNative.buildFlashMonitor",
-        "title": "ESP Native: Build, Flash and Monitor"
+        "title": "%espNative.command.buildFlashMonitor%"
       },
       {
         "command": "espNative.clean",
-        "title": "ESP Native: Clean Build"
+        "title": "%espNative.command.clean%"
       },
       {
         "command": "espNative.doctor",
-        "title": "ESP Native: Doctor"
+        "title": "%espNative.command.doctor%"
       },
       {
         "command": "espNative.openSettings",
-        "title": "ESP Native: Open Settings"
+        "title": "%espNative.command.openSettings%"
       },
       {
         "command": "espNative.refreshView",
-        "title": "ESP Native: Refresh View"
+        "title": "%espNative.command.refreshView%"
       },
       {
         "command": "espNative.configureBuild",
-        "title": "ESP Native: Configure Build"
+        "title": "%espNative.command.configureBuild%"
       },
       {
         "command": "espNative.browseComponents",
-        "title": "ESP Native: Browse Component Marketplace"
+        "title": "%espNative.command.browseComponents%"
       },
       {
         "command": "espNative.installComponent",
-        "title": "ESP Native: Install Component"
+        "title": "%espNative.command.installComponent%"
       },
       {
         "command": "espNative.uninstallComponent",
-        "title": "ESP Native: Uninstall Component"
+        "title": "%espNative.command.uninstallComponent%"
       },
       {
         "command": "espNative.refreshComponents",
-        "title": "ESP Native: Refresh Components"
+        "title": "%espNative.command.refreshComponents%"
       },
       {
         "command": "espNative.addComponentToApplication",
-        "title": "ESP Native: Add Component to Application"
+        "title": "%espNative.command.addComponentToApplication%"
       },
       {
         "command": "espNative.updateComponent",
-        "title": "ESP Native: Update Component"
+        "title": "%espNative.command.updateComponent%"
       },
       {
         "command": "espNative.updateAllComponents",
-        "title": "ESP Native: Update All Components"
+        "title": "%espNative.command.updateAllComponents%"
       },
       {
         "command": "espNative.rollbackComponent",
-        "title": "ESP Native: Rollback Component"
+        "title": "%espNative.command.rollbackComponent%"
       },
       {
         "command": "espNative.checkComponentUpdates",
-        "title": "ESP Native: Check Component Updates"
+        "title": "%espNative.command.checkComponentUpdates%"
+      },
+      {
+        "command": "espNative.refreshWorkspace",
+        "title": "%espNative.command.refreshWorkspace%"
       }
     ],
     "menus": {
@@ -145,16 +162,21 @@
           "command": "espNative.checkComponentUpdates",
           "when": "view == espNative.components",
           "group": "navigation"
+        },
+        {
+          "command": "espNative.refreshWorkspace",
+          "when": "view == espNative.workspace",
+          "group": "navigation"
         }
       ]
     },
     "configuration": {
-      "title": "ESP Native",
+      "title": "%espNative.configuration.title%",
       "properties": {
         "espNative.idfPath": {
           "type": "string",
           "default": "",
-          "description": "ESP-IDF v6.1.1 checkout directory."
+          "description": "%espNative.settings.idfPath.description%"
         },
         "espNative.buildJobsMode": {
           "type": "string",
@@ -164,29 +186,29 @@
             "turbo"
           ],
           "default": "automatic",
-          "description": "Select automatic, manual or maximum-performance turbo build parallelism."
+          "description": "%espNative.settings.buildJobsMode.description%"
         },
         "espNative.buildJobs": {
           "type": "integer",
           "default": 4,
           "minimum": 1,
           "maximum": 64,
-          "description": "Number of parallel build jobs when manual mode is enabled."
+          "description": "%espNative.settings.buildJobs.description%"
         },
         "espNative.pythonPath": {
           "type": "string",
           "default": "",
-          "description": "Base Python 3.15 executable. Leave empty for automatic discovery."
+          "description": "%espNative.settings.pythonPath.description%"
         },
         "espNative.toolsPath": {
           "type": "string",
           "default": "",
-          "description": "ESP-IDF tools directory, e.g. C:\\ESP32\\TOOLCHAIN."
+          "description": "%espNative.settings.toolsPath.description%"
         },
         "espNative.pythonEnvPath": {
           "type": "string",
           "default": "",
-          "description": "ESP-IDF Python virtual environment directory."
+          "description": "%espNative.settings.pythonEnvPath.description%"
         },
         "espNative.target": {
           "type": "string",
@@ -195,29 +217,29 @@
             "esp32c3"
           ],
           "default": "esp32s3",
-          "description": "Selected ESP chip target."
+          "description": "%espNative.settings.target.description%"
         },
         "espNative.port": {
           "type": "string",
           "default": "",
-          "description": "Serial port, e.g. COM4."
+          "description": "%espNative.settings.port.description%"
         },
         "espNative.baudRate": {
           "type": "number",
           "default": 115200,
           "minimum": 1200,
           "maximum": 3000000,
-          "description": "Serial monitor baud rate."
+          "description": "%espNative.settings.baudRate.description%"
         },
         "espNative.buildDirectory": {
           "type": "string",
           "default": ".esp-native/build",
-          "description": "Build directory relative to the workspace root."
+          "description": "%espNative.settings.buildDirectory.description%"
         },
         "espNative.installTools": {
           "type": "boolean",
           "default": true,
-          "description": "Install ESP-IDF tools for ESP32-S3 and ESP32-C3 during setup."
+          "description": "%espNative.settings.installTools.description%"
         },
         "espNative.buildStorageMode": {
           "type": "string",
@@ -226,7 +248,31 @@
             "ssd"
           ],
           "default": "ssd",
-          "description": "Select build storage backend."
+          "description": "%espNative.settings.buildStorageMode.description%"
+        },
+        "espNative.framework": {
+          "type": "string",
+          "enum": [
+            "espidf",
+            "esphal"
+          ],
+          "default": "espidf",
+          "description": "%espNative.settings.framework.description%"
+        },
+        "espNative.language": {
+          "type": "string",
+          "enum": [
+            "en",
+            "tr",
+            "system"
+          ],
+          "default": "en",
+          "enumDescriptions": [
+            "Use English in the ESP Native interface.",
+            "Türkçe arayüzü kullan.",
+            "Follow the Visual Studio Code display language."
+          ],
+          "description": "Language used by the ESP Native interface."
         }
       }
     }
@@ -235,5 +281,9 @@
     "@types/node": "^22.20.8",
     "@types/vscode": "^1.95.0",
     "typescript": "^5.7.2"
-  }
+  },
+  "bin": {
+    "espnative": "./out/cli.js"
+  },
+  "l10n": "./l10n"
 }

@@ -23,7 +23,7 @@ export class SerialManager implements vscode.Disposable {
         const ports = await this.discovery.discover(token);
         if (!ports.length) {
             void vscode.window.showWarningMessage(
-                "No COM ports detected. Check the USB cable and device driver."
+                vscode.l10n.t("No serial ports were detected. Check the USB cable and device driver.")
             );
             return undefined;
         }
@@ -35,15 +35,15 @@ export class SerialManager implements vscode.Disposable {
                 port
             })),
             {
-                title: "ESP Native: Select Serial Port",
-                placeHolder: "Select an ESP32 serial port",
+                title: vscode.l10n.t("ESP Native: Select Serial Port"),
+                placeHolder: vscode.l10n.t("Select an ESP32 serial port"),
                 matchOnDescription: true,
                 matchOnDetail: true
             }
         );
         if (!selected) return undefined;
         if (this.monitor && selected.port.port !== this.selected?.port) {
-            throw new Error("Stop the active monitor before changing the serial port.");
+            throw new Error(vscode.l10n.t("Stop the active monitor before changing the serial port."));
         }
         this.selected = selected.port;
         return selected.port.port;
@@ -54,10 +54,10 @@ export class SerialManager implements vscode.Disposable {
         token?: vscode.CancellationToken
     ): Promise<void> {
         if (this.starting || this.monitor) {
-            throw new Error("A monitor session is already active or starting.");
+            throw new Error(vscode.l10n.t("A monitor session is already active or starting."));
         }
         if (!this.selected) {
-            throw new Error("Select a serial port first.");
+            throw new Error(vscode.l10n.t("Select a serial port first."));
         }
         this.starting = true;
         try {
@@ -66,7 +66,7 @@ export class SerialManager implements vscode.Disposable {
                 port: this.selected.port
             }, token);
             const terminal = vscode.window.createTerminal({
-                name: `ESP Native: ${this.selected.port}`,
+                name: vscode.l10n.t("ESP Native: {0}", this.selected.port),
                 pty: monitor,
                 isTransient: true
             });
@@ -102,12 +102,12 @@ export class SerialManager implements vscode.Disposable {
     public async prepareForFlash(): Promise<void> {
         if (!this.monitor) return;
         const answer = await vscode.window.showWarningMessage(
-            "The monitor is using the serial port. Stop it before flashing?",
+            vscode.l10n.t("The monitor is using the serial port. Stop it before flashing?"),
             { modal: true },
-            "Stop Monitor"
+            vscode.l10n.t("Stop Monitor")
         );
-        if (answer !== "Stop Monitor") {
-            throw new Error("Flash cancelled; monitor remains active.");
+        if (answer !== vscode.l10n.t("Stop Monitor")) {
+            throw new Error(vscode.l10n.t("Flash cancelled; monitor remains active."));
         }
         await this.stopMonitor();
     }

@@ -49,25 +49,25 @@ export class ComponentCommands implements vscode.Disposable {
         const catalog = await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
-                title: "Loading ESP Native Marketplace",
+                title: vscode.l10n.t("Loading ESP Native Marketplace"),
                 cancellable: false
             },
             () => this.marketplace.getCatalog()
         );
 
         if (catalog.length === 0) {
-            void vscode.window.showInformationMessage("No installable components are published.");
+            void vscode.window.showInformationMessage(vscode.l10n.t("No installable components are published."));
             return;
         }
 
         const categories = [...new Set(catalog.map(item => item.manifest.category))]
             .sort((a, b) => a.localeCompare(b));
         const category = await vscode.window.showQuickPick(
-            [{ label: "All categories", value: undefined },
+            [{ label: vscode.l10n.t("All categories"), value: undefined },
                 ...categories.map(value => ({ label: value, value }))],
             {
-                title: "ESP Native Component Marketplace",
-                placeHolder: "Filter by category"
+                title: vscode.l10n.t("ESP Native Component Marketplace"),
+                placeHolder: vscode.l10n.t("Filter by category")
             }
         );
         if (!category) {
@@ -87,13 +87,13 @@ export class ComponentCommands implements vscode.Disposable {
             filtered.map(component => ({
                 label: component.manifest.name + "  " + component.manifest.version,
                 description: component.manifest.category +
-                    (installedIds.has(component.manifest.id) ? " · Installed" : ""),
+                    (installedIds.has(component.manifest.id) ? " · " + vscode.l10n.t("Installed") : ""),
                 detail: component.manifest.description,
                 component
             })),
             {
-                title: "ESP Native Component Marketplace",
-                placeHolder: "Search components by name, category or description",
+                title: vscode.l10n.t("ESP Native Component Marketplace"),
+                placeHolder: vscode.l10n.t("Search components by name, category or description"),
                 matchOnDescription: true,
                 matchOnDetail: true
             }
@@ -126,57 +126,57 @@ export class ComponentCommands implements vscode.Disposable {
                     ? " " + (item.version ?? "*") + " (Marketplace)"
                     : " (ESP-IDF)")
             ).join(", ")
-            : "None";
+            : vscode.l10n.t("None");
 
         const details = [
             manifest.description,
             "",
-            "Version: " + manifest.version,
-            "Category: " + manifest.category,
-            "Targets: " + manifest.targets.join(", "),
-            "ESP-IDF minimum: " + (manifest.espIdf.minVersion ?? "Not specified"),
-            "License: " + manifest.license,
-            "Maintainer: " + manifest.maintainer,
-            "Install directory: components/" + manifest.installDirectory,
-            "Files: " + manifest.files.length,
-            "Dependencies: " + dependencyText,
-            installedItem ? "Installed version: " + installedItem.version : "Not installed",
-            latest ? "Update available: " + latest.manifest.version : "",
-            history.length > 0 ? "Saved versions: " + history.map(item => item.version).join(", ") : ""
+            vscode.l10n.t("Version: {0}", manifest.version),
+            vscode.l10n.t("Category: {0}", manifest.category),
+            vscode.l10n.t("Targets: {0}", manifest.targets.join(", ")),
+            vscode.l10n.t("ESP-IDF minimum: {0}", manifest.espIdf.minVersion ?? vscode.l10n.t("Not specified")),
+            vscode.l10n.t("License: {0}", manifest.license),
+            vscode.l10n.t("Maintainer: {0}", manifest.maintainer),
+            vscode.l10n.t("Install directory: components/{0}", manifest.installDirectory),
+            vscode.l10n.t("Files: {0}", manifest.files.length),
+            vscode.l10n.t("Dependencies: {0}", dependencyText),
+            installedItem ? vscode.l10n.t("Installed version: {0}", installedItem.version) : vscode.l10n.t("Not installed"),
+            latest ? vscode.l10n.t("Update available: {0}", latest.manifest.version) : "",
+            history.length > 0 ? vscode.l10n.t("Saved versions: {0}", history.map(item => item.version).join(", ")) : ""
         ].filter(Boolean).join("\n");
 
         const actions = installedItem
             ? [
-                "Add to Application",
-                ...(latest ? ["Update"] : []),
-                ...(history.length > 0 ? ["Rollback"] : []),
-                "Uninstall",
-                "Close"
+                vscode.l10n.t("Add to Application"),
+                ...(latest ? [vscode.l10n.t("Update")] : []),
+                ...(history.length > 0 ? [vscode.l10n.t("Rollback")] : []),
+                vscode.l10n.t("Uninstall"),
+                vscode.l10n.t("Close")
             ]
-            : ["Install", "Close"];
+            : [vscode.l10n.t("Install"), vscode.l10n.t("Close")];
 
         const action = await vscode.window.showInformationMessage(
             details,
-            { modal: true, detail: "Marketplace commit: " + component.commit },
+            { modal: true, detail: vscode.l10n.t("Marketplace commit: {0}", component.commit) },
             ...actions
         );
 
-        if (!action || action === "Close") {
+        if (!action || action === vscode.l10n.t("Close")) {
             return;
         }
         if (!workspace) {
-            throw new Error("Open an ESP-IDF project folder before managing components.");
+            throw new Error(vscode.l10n.t("Open an ESP Native project folder before managing components."));
         }
 
-        if (action === "Install") {
+        if (action === vscode.l10n.t("Install")) {
             await this.installWithPreview(workspace.uri.fsPath, component, catalog);
-        } else if (action === "Add to Application") {
+        } else if (action === vscode.l10n.t("Add to Application")) {
             await this.addToApplication(manifest.id);
-        } else if (action === "Update") {
+        } else if (action === vscode.l10n.t("Update")) {
             await this.updateComponent(manifest.id);
-        } else if (action === "Rollback") {
+        } else if (action === vscode.l10n.t("Rollback")) {
             await this.rollbackComponent(manifest.id);
-        } else if (action === "Uninstall") {
+        } else if (action === vscode.l10n.t("Uninstall")) {
             await this.uninstall(manifest.id);
         }
     }
@@ -192,30 +192,30 @@ export class ComponentCommands implements vscode.Disposable {
         const plan = this.marketplace.getInstallPlan(component, catalog, installed, target);
 
         const preview = [
-            "Requested component: " + component.manifest.name,
-            "Dependency installation order:",
+            vscode.l10n.t("Requested component: {0}", component.manifest.name),
+            vscode.l10n.t("Dependency installation order:"),
             ...plan.map(item =>
                 "  - " + item.manifest.name + " " + item.manifest.version
             ),
             "",
-            "Destination: " + workspaceRoot + "\\components\\",
-            "Each file is checked against its Git blob SHA-1 before installation.",
-            "Existing or unmanaged directories are never overwritten."
+            vscode.l10n.t("Destination: {0}\\components\\", workspaceRoot),
+            vscode.l10n.t("Each file is checked against its Git blob SHA-1 before installation."),
+            vscode.l10n.t("Existing or unmanaged directories are never overwritten.")
         ].join("\n");
 
         const confirmed = await vscode.window.showWarningMessage(
             preview,
             { modal: true },
-            "Confirm Install"
+            vscode.l10n.t("Confirm Install")
         );
-        if (confirmed !== "Confirm Install") {
+        if (confirmed !== vscode.l10n.t("Confirm Install")) {
             return;
         }
 
         const installedIds = await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
-                title: "Installing component dependency plan",
+                title: vscode.l10n.t("Installing component dependency plan"),
                 cancellable: false
             },
             () => this.marketplace.installWithDependencies(
@@ -232,11 +232,11 @@ export class ComponentCommands implements vscode.Disposable {
         this.refreshView();
 
         const add = await vscode.window.showInformationMessage(
-            component.manifest.name + " installed successfully. Add it to the application CMake file?",
-            "Add to Application",
-            "Later"
+            vscode.l10n.t("{0} installed successfully. Add it to the application CMake file?", component.manifest.name),
+            vscode.l10n.t("Add to Application"),
+            vscode.l10n.t("Later")
         );
-        if (add === "Add to Application") {
+        if (add === vscode.l10n.t("Add to Application")) {
             await this.addToApplication(component.manifest.id);
         }
     }
@@ -245,7 +245,7 @@ export class ComponentCommands implements vscode.Disposable {
         const workspace = this.getWorkspace();
         const installed = await this.marketplace.getInstalled(workspace.uri.fsPath);
         if (installed.length === 0) {
-            void vscode.window.showInformationMessage("Install a component before adding it to the application.");
+            void vscode.window.showInformationMessage(vscode.l10n.t("Install a component before adding it to the application."));
             return;
         }
 
@@ -258,7 +258,7 @@ export class ComponentCommands implements vscode.Disposable {
                     detail: item.installPath,
                     component: item
                 })),
-                { title: "Add Component to Application", placeHolder: "Select an installed component" }
+                { title: vscode.l10n.t("Add Component to Application"), placeHolder: vscode.l10n.t("Select an installed component") }
             ).then(item => item?.component);
 
         if (!selected) {
@@ -268,17 +268,17 @@ export class ComponentCommands implements vscode.Disposable {
         const visibility = await vscode.window.showQuickPick(
             [
                 {
-                    label: "Public dependency (REQUIRES)",
-                    description: "Expose the component dependency to consumers of the main component.",
+                    label: vscode.l10n.t("Public dependency (REQUIRES)"),
+                    description: vscode.l10n.t("Expose the component dependency to consumers of the main component."),
                     value: "REQUIRES" as const
                 },
                 {
-                    label: "Private dependency (PRIV_REQUIRES)",
-                    description: "Keep the dependency private to the main component.",
+                    label: vscode.l10n.t("Private dependency (PRIV_REQUIRES)"),
+                    description: vscode.l10n.t("Keep the dependency private to the main component."),
                     value: "PRIV_REQUIRES" as const
                 }
             ],
-            { title: "Dependency Visibility", placeHolder: "Choose CMake dependency visibility" }
+            { title: vscode.l10n.t("Dependency Visibility"), placeHolder: vscode.l10n.t("Choose CMake dependency visibility") }
         );
         if (!visibility) {
             return;
@@ -286,7 +286,7 @@ export class ComponentCommands implements vscode.Disposable {
 
         const componentName = selected.installPath.split("/").pop();
         if (!componentName) {
-            throw new Error("Installed component has an invalid installation path.");
+            throw new Error(vscode.l10n.t("Installed component has an invalid installation path."));
         }
 
         const preview = await this.projectIntegration.previewAdd(
@@ -296,19 +296,18 @@ export class ComponentCommands implements vscode.Disposable {
         );
         if (preview.alreadyPresent) {
             void vscode.window.showInformationMessage(
-                componentName + " is already listed in main/CMakeLists.txt."
+                vscode.l10n.t("{0} is already listed in main/CMakeLists.txt.", componentName)
             );
             return;
         }
 
         const relativePath = pathRelative(workspace.uri.fsPath, preview.filePath);
         const confirmed = await vscode.window.showWarningMessage(
-            "Add " + componentName + " to " + preview.visibility + " in " + relativePath + "?\n\n" +
-            "The file will be updated atomically. Existing CMake content will be preserved.",
+            vscode.l10n.t("Add {0} to {1} in {2}?\n\nThe file will be updated atomically. Existing CMake content will be preserved.", componentName, preview.visibility, relativePath),
             { modal: true },
-            "Apply CMake Change"
+            vscode.l10n.t("Apply CMake Change")
         );
-        if (confirmed !== "Apply CMake Change") {
+        if (confirmed !== vscode.l10n.t("Apply CMake Change")) {
             return;
         }
 
@@ -316,7 +315,7 @@ export class ComponentCommands implements vscode.Disposable {
         this.output.appendLine(
             "[COMPONENT] Added " + componentName + " to " + preview.visibility + " in " + relativePath + "."
         );
-        void vscode.window.showInformationMessage(componentName + " added to the application.");
+        void vscode.window.showInformationMessage(vscode.l10n.t("{0} added to the application.", componentName));
     }
 
     private async updateComponent(id?: string): Promise<void> {
@@ -333,11 +332,11 @@ export class ComponentCommands implements vscode.Disposable {
                     description: item.installed.version + " → " + item.latest.manifest.version,
                     componentId: item.installed.id
                 })),
-                { title: "Update ESP Native Components", placeHolder: "Select a component to update" }
+                { title: vscode.l10n.t("Update ESP Native Components"), placeHolder: vscode.l10n.t("Select a component to update") }
             ).then(item => updates.find(update => update.installed.id === item?.componentId));
 
         if (!selected) {
-            void vscode.window.showInformationMessage("No update is available for this component.");
+            void vscode.window.showInformationMessage(vscode.l10n.t("No update is available for this component."));
             return;
         }
 
@@ -345,26 +344,27 @@ export class ComponentCommands implements vscode.Disposable {
             .get<string>("target", "esp32s3");
         if (!selected.latest.manifest.targets.includes(target)) {
             throw new Error(
-                selected.latest.manifest.name + " does not support selected target " + target + "."
+                vscode.l10n.t("{0} does not support selected target {1}.", selected.latest.manifest.name, target)
             );
         }
 
         const confirmed = await vscode.window.showWarningMessage(
-            "Update " + selected.installed.name + " from " + selected.installed.version +
-            " to " + selected.latest.manifest.version + "?\n\n" +
-            "Locally modified, missing or extra files will prevent the update. " +
-            "The previous version will be saved for rollback.",
+            vscode.l10n.t("Update {0} from {1} to {2}?\n\nLocally modified, missing or extra files will prevent the update. The previous version will be saved for rollback.",
+                selected.installed.name,
+                selected.installed.version,
+                selected.latest.manifest.version
+            ),
             { modal: true },
-            "Update Component"
+            vscode.l10n.t("Update Component")
         );
-        if (confirmed !== "Update Component") {
+        if (confirmed !== vscode.l10n.t("Update Component")) {
             return;
         }
 
         await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
-                title: "Updating " + selected.installed.name,
+                title: vscode.l10n.t("Updating {0}", selected.installed.name),
                 cancellable: false
             },
             () => this.marketplace.updateComponent(workspace.uri.fsPath, selected.latest)
@@ -374,7 +374,7 @@ export class ComponentCommands implements vscode.Disposable {
             "[COMPONENT] Updated " + selected.installed.id + " to " + selected.latest.manifest.version + "."
         );
         this.refreshView();
-        void vscode.window.showInformationMessage(selected.installed.name + " updated successfully.");
+        void vscode.window.showInformationMessage(vscode.l10n.t("{0} updated successfully.", selected.installed.name));
     }
 
     private async updateAllComponents(): Promise<void> {
@@ -383,28 +383,26 @@ export class ComponentCommands implements vscode.Disposable {
         const installed = await this.marketplace.getInstalled(workspace.uri.fsPath);
         const updates = this.marketplace.getAvailableUpdates(installed, catalog);
         if (updates.length === 0) {
-            void vscode.window.showInformationMessage("All installed components are up to date.");
+            void vscode.window.showInformationMessage(vscode.l10n.t("All installed components are up to date."));
             return;
         }
 
+        const updateList = updates.map(item =>
+            item.installed.name + ": " + item.installed.version + " → " + item.latest.manifest.version
+        ).join("\n");
         const confirmed = await vscode.window.showWarningMessage(
-            "Update " + updates.length + " component(s)?\n\n" +
-            updates.map(item =>
-                item.installed.name + ": " + item.installed.version +
-                " → " + item.latest.manifest.version
-            ).join("\n") +
-            "\n\nEvery component is checked for local modifications before replacement.",
+            vscode.l10n.t("Update {0} component(s)?\n\n{1}\n\nEvery component is checked for local modifications before replacement.", updates.length, updateList),
             { modal: true },
-            "Update All"
+            vscode.l10n.t("Update All")
         );
-        if (confirmed !== "Update All") {
+        if (confirmed !== vscode.l10n.t("Update All")) {
             return;
         }
 
         await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
-                title: "Updating ESP Native components",
+                title: vscode.l10n.t("Updating ESP Native components"),
                 cancellable: false
             },
             async progress => {
@@ -421,7 +419,7 @@ export class ComponentCommands implements vscode.Disposable {
 
         this.output.appendLine("[COMPONENT] Updated " + updates.length + " component(s).");
         this.refreshView();
-        void vscode.window.showInformationMessage("All component updates completed.");
+        void vscode.window.showInformationMessage(vscode.l10n.t("All component updates completed."));
     }
 
     private async checkComponentUpdates(): Promise<void> {
@@ -430,7 +428,7 @@ export class ComponentCommands implements vscode.Disposable {
         const installed = await this.marketplace.getInstalled(workspace.uri.fsPath);
         const updates = this.marketplace.getAvailableUpdates(installed, catalog);
         if (updates.length === 0) {
-            void vscode.window.showInformationMessage("All installed components are up to date.");
+            void vscode.window.showInformationMessage(vscode.l10n.t("All installed components are up to date."));
             return;
         }
 
@@ -441,8 +439,8 @@ export class ComponentCommands implements vscode.Disposable {
                 item
             })),
             {
-                title: "Component Updates Available",
-                placeHolder: "Select an update, or run Update All from the Components view"
+                title: vscode.l10n.t("Component Updates Available"),
+                placeHolder: vscode.l10n.t("Select an update, or run Update All from the Components view")
             }
         );
         if (selected) {
@@ -455,7 +453,7 @@ export class ComponentCommands implements vscode.Disposable {
         const installed = await this.marketplace.getInstalled(workspace.uri.fsPath);
         const candidates = installed.filter(item => (item.history?.length ?? 0) > 0);
         if (candidates.length === 0) {
-            void vscode.window.showInformationMessage("No saved component versions are available for rollback.");
+            void vscode.window.showInformationMessage(vscode.l10n.t("No saved component versions are available for rollback."));
             return;
         }
 
@@ -465,10 +463,10 @@ export class ComponentCommands implements vscode.Disposable {
                 candidates.map(item => ({
                     label: item.name,
                     description: item.version,
-                    detail: "Rollback to " + item.history![item.history!.length - 1].version,
+                    detail: vscode.l10n.t("Rollback to {0}", item.history![item.history!.length - 1].version),
                     component: item
                 })),
-                { title: "Rollback Component", placeHolder: "Select a component" }
+                { title: vscode.l10n.t("Rollback Component"), placeHolder: vscode.l10n.t("Select a component") }
             ).then(item => item?.component);
 
         if (!selected) {
@@ -476,19 +474,18 @@ export class ComponentCommands implements vscode.Disposable {
         }
         const previous = selected.history![selected.history!.length - 1];
         const confirmed = await vscode.window.showWarningMessage(
-            "Rollback " + selected.name + " from " + selected.version +
-            " to " + previous.version + "?\n\nThe currently installed version will be replaced.",
+            vscode.l10n.t("Rollback {0} from {1} to {2}?\n\nThe currently installed version will be replaced.", selected.name, selected.version, previous.version),
             { modal: true },
-            "Rollback"
+            vscode.l10n.t("Rollback")
         );
-        if (confirmed !== "Rollback") {
+        if (confirmed !== vscode.l10n.t("Rollback")) {
             return;
         }
 
         await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
-                title: "Rolling back " + selected.name,
+                title: vscode.l10n.t("Rolling back {0}", selected.name),
                 cancellable: false
             },
             () => this.marketplace.rollbackComponent(workspace.uri.fsPath, selected.id)
@@ -498,14 +495,14 @@ export class ComponentCommands implements vscode.Disposable {
             "[COMPONENT] Rolled back " + selected.id + " to " + previous.version + "."
         );
         this.refreshView();
-        void vscode.window.showInformationMessage(selected.name + " rolled back to " + previous.version + ".");
+        void vscode.window.showInformationMessage(vscode.l10n.t("{0} rolled back to {1}.", selected.name, previous.version));
     }
 
     private async uninstall(id?: string): Promise<void> {
         const workspace = this.getWorkspace();
         const installed = await this.marketplace.getInstalled(workspace.uri.fsPath);
         if (installed.length === 0) {
-            void vscode.window.showInformationMessage("No ESP Native components are installed.");
+            void vscode.window.showInformationMessage(vscode.l10n.t("No ESP Native components are installed."));
             return;
         }
 
@@ -519,8 +516,8 @@ export class ComponentCommands implements vscode.Disposable {
                     component
                 })),
                 {
-                    title: "Uninstall ESP Native Component",
-                    placeHolder: "Select an installed component"
+                    title: vscode.l10n.t("Uninstall ESP Native Component"),
+                    placeHolder: vscode.l10n.t("Select an installed component")
                 }
             ).then(item => item?.component);
 
@@ -529,26 +526,24 @@ export class ComponentCommands implements vscode.Disposable {
         }
 
         const confirmation = await vscode.window.showWarningMessage(
-            "Uninstall " + selected.name + " " + selected.version + "?\n\n" +
-            "Only unchanged, hash-verified package files will be removed. " +
-            "If another installed component depends on it, removal is refused.",
+            vscode.l10n.t("Uninstall {0} {1}?\n\nOnly unchanged, hash-verified package files will be removed. If another installed component depends on it, removal is refused.", selected.name, selected.version),
             { modal: true },
-            "Uninstall"
+            vscode.l10n.t("Uninstall")
         );
-        if (confirmation !== "Uninstall") {
+        if (confirmation !== vscode.l10n.t("Uninstall")) {
             return;
         }
 
         await this.marketplace.uninstall(workspace.uri.fsPath, selected.id);
         this.output.appendLine("[COMPONENT] Uninstalled " + selected.id + ".");
         this.refreshView();
-        void vscode.window.showInformationMessage(selected.name + " uninstalled.");
+        void vscode.window.showInformationMessage(vscode.l10n.t("{0} uninstalled.", selected.name));
     }
 
     private getWorkspace(): vscode.WorkspaceFolder {
         const workspace = vscode.workspace.workspaceFolders?.[0];
         if (!workspace) {
-            throw new Error("Open an ESP-IDF project folder before managing components.");
+            throw new Error(vscode.l10n.t("Open an ESP Native project folder before managing components."));
         }
         return workspace;
     }
