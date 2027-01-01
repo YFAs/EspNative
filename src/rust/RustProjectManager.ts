@@ -63,6 +63,32 @@ export class RustProjectManager implements vscode.Disposable {
             : "riscv32imc-unknown-none-elf";
     }
 
+    private rustEnvironment(target: EspNativeProjectMetadata["target"]): NodeJS.ProcessEnv {
+        const env: NodeJS.ProcessEnv = { ...process.env };
+        if (process.platform !== "win32") return env;
+
+        const cargoHome = env.CARGO_HOME || path.join(env.USERPROFILE || process.cwd(), ".cargo");
+        const cargoBin = path.join(cargoHome, "bin");
+        const additions = [cargoBin];
+
+        if (target === "esp32s3") {
+            const rustupHome = env.RUSTUP_HOME || path.join(env.USERPROFILE || process.cwd(), ".rustup");
+            additions.unshift(path.join(
+                rustupHome,
+                "toolchains",
+                "esp",
+                "xtensa-esp-elf",
+                "bin"
+            ));
+        }
+
+        const currentPath = env.PATH || env.Path || "";
+        const normalized = new Set(currentPath.split(path.delimiter).map(value => value.toLowerCase()));
+        const missing = additions.filter(value => !normalized.has(value.toLowerCase()));
+        env.PATH = [...missing, currentPath].filter(Boolean).join(path.delimiter);
+        return env;
+    }
+
     private async cargoMetadata(root: string): Promise<CargoMetadata> {
         const result = await this.runner.run({
             command: process.platform === "win32" ? "cargo.exe" : "cargo",
