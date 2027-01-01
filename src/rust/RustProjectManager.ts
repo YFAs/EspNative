@@ -138,6 +138,7 @@ export class RustProjectManager implements vscode.Disposable {
             ));
         }
 
+        env.RUSTUP_TOOLCHAIN = target === "esp32s3" ? "esp" : "stable";
         const currentPath = env.PATH || env.Path || "";
         const normalized = new Set(currentPath.split(path.delimiter).map(value => value.toLowerCase()));
         const missing = additions.filter(value => !normalized.has(value.toLowerCase()));
@@ -145,12 +146,12 @@ export class RustProjectManager implements vscode.Disposable {
         return env;
     }
 
-    private async cargoMetadata(root: string): Promise<CargoMetadata> {
+    private async cargoMetadata(root: string, target: EspNativeProjectMetadata["target"]): Promise<CargoMetadata> {
         const result = await this.runner.run({
             command: process.platform === "win32" ? "cargo.exe" : "cargo",
             args: ["metadata", "--no-deps", "--format-version", "1"],
             cwd: root,
-            env: process.env,
+            env: this.rustEnvironment(target),
             maxOutputCharacters: 2_000_000
         });
 
@@ -169,7 +170,7 @@ export class RustProjectManager implements vscode.Disposable {
         root: string,
         metadata: EspNativeProjectMetadata
     ): Promise<string> {
-        const cargo = await this.cargoMetadata(root);
+        const cargo = await this.cargoMetadata(root, metadata.target);
         const manifestPath = path.join(root, "Cargo.toml");
         const rootPackage = cargo.packages.find(item =>
             path.resolve(item.manifest_path) === path.resolve(manifestPath)
