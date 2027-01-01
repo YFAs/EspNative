@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import * as path from "node:path";
-import { access, mkdir, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 
@@ -171,9 +171,20 @@ async function createEspIdfProject(
         "utf8"
     );
 
+    const settingsPath = path.join(destination, ".vscode", "settings.json");
+    let settings: Record<string, unknown> = {};
+    try {
+        settings = JSON.parse(await readFile(settingsPath, "utf8")) as Record<string, unknown>;
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            throw new Error("Existing .vscode/settings.json is invalid JSON; refusing to overwrite it.");
+        }
+    }
+    settings["espNative.framework"] = "espidf";
+    settings["espNative.target"] = target;
     await writeFile(
-        path.join(destination, ".vscode", "settings.json"),
-        JSON.stringify({ "espNative.framework": "espidf", "espNative.target": target }, null, 2) + "\n",
+        settingsPath,
+        JSON.stringify(settings, null, 2) + "\n",
         "utf8"
     );
 
