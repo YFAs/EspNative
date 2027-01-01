@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased — unified Marketplace and upstream integrity (2027-01-01)
+
+- Combined the Component Marketplace and Environment Tools Marketplace into one native Marketplace view.
+- Added a repository-controlled `marketplace/catalog.json` for component registry selection and SDK, Python and ESP-IDF tool version allow/deny policies.
+- Added installed environment inventory for ESP-IDF SDKs, Python runtimes and ESP-IDF-managed tools, including active/selected state and paths.
+- Added per-file component SHA-256 verification alongside existing Git blob SHA-1 checks for install, update, README preview and legacy lock migration.
+- Before ESP-IDF-managed tool installation/activation, verify the local `tools/tools.json` against the original Espressif file pinned to the official SDK tag; pass the original upstream SHA-256 and file size to the official `idf_tools.py` installer for archive verification.
+- Kept upstream binaries and installers outside the ESP Native repository; the central catalog controls discovery and policy only.
+
 ## Unreleased — environment tools marketplace (2027-01-01)
 
 - Added a separate Environment Tools Marketplace for side-by-side ESP-IDF SDK releases, Python runtimes and ESP-IDF-managed host tools.
