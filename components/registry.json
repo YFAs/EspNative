@@ -9,12 +9,6 @@
       "path": "ESP32-S3/cc1101_pro",
       "manifest": "ESP32-S3/cc1101_pro/esp-native.component.json",
       "status": "active"
-    },
-    {
-      "id": "yfas.ds18b20",
-      "path": "ESP32-S3/ds18b20",
-      "manifest": "ESP32-S3/ds18b20/esp-native.component.json",
-      "status": "active"
     }
   ]
 }
