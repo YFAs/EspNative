@@ -82,8 +82,8 @@ export class ProjectCreationManager implements vscode.Disposable {
         await this.writeWorkspaceSettings(selection, destination);
 
         const open = await vscode.window.showInformationMessage(
-            `Project created: ${destination}`,
-            "Open Project"
+            vscode.l10n.t("Project created: {0}", destination),
+            vscode.l10n.t("Open Project")
         );
 
         if (open === "Open Project") {
@@ -100,18 +100,18 @@ export class ProjectCreationManager implements vscode.Disposable {
             [
                 {
                     label: "ESP-HAL",
-                    description: "Rust / no_std",
+                    description: vscode.l10n.t("Rust / no_std"),
                     value: "esphal" as const
                 },
                 {
                     label: "ESP-IDF",
-                    description: "C / C++",
+                    description: vscode.l10n.t("C / C++"),
                     value: "espidf" as const
                 }
             ],
             {
-                title: "Create ESP Native Project",
-                placeHolder: "Select project framework"
+                title: vscode.l10n.t("Create ESP Native Project"),
+                placeHolder: vscode.l10n.t("Select project framework")
             }
         );
 
@@ -125,8 +125,8 @@ export class ProjectCreationManager implements vscode.Disposable {
                 { label: "ESP32-C3", value: "esp32c3" as const }
             ],
             {
-                title: "Target Chip",
-                placeHolder: "Select the ESP32 target"
+                title: vscode.l10n.t("Target Chip"),
+                placeHolder: vscode.l10n.t("Select the ESP32 target")
             }
         );
 
@@ -141,18 +141,18 @@ export class ProjectCreationManager implements vscode.Disposable {
                 [
                     {
                         label: "Bare-metal",
-                        description: "No Embassy executor or RTOS layer",
+                        description: vscode.l10n.t("No Embassy executor or RTOS layer"),
                         value: "bare-metal" as const
                     },
                     {
                         label: "Embassy async",
-                        description: "Async runtime using esp-rtos Embassy support",
+                        description: vscode.l10n.t("Async runtime using esp-rtos Embassy support"),
                         value: "embassy" as const
                     }
                 ],
                 {
-                    title: "ESP-HAL Runtime",
-                    placeHolder: "Select runtime model"
+                    title: vscode.l10n.t("ESP-HAL Runtime"),
+                    placeHolder: vscode.l10n.t("Select runtime model")
                 }
             );
 
@@ -166,13 +166,13 @@ export class ProjectCreationManager implements vscode.Disposable {
                 [
                     {
                         label: "FreeRTOS",
-                        description: "Standard ESP-IDF runtime",
+                        description: vscode.l10n.t("Standard ESP-IDF runtime"),
                         value: true
                     }
                 ],
                 {
-                    title: "ESP-IDF Runtime",
-                    placeHolder: "ESP-IDF uses FreeRTOS"
+                    title: vscode.l10n.t("ESP-IDF Runtime"),
+                    placeHolder: vscode.l10n.t("ESP-IDF uses FreeRTOS")
                 }
             );
 
@@ -182,14 +182,14 @@ export class ProjectCreationManager implements vscode.Disposable {
         }
 
         const name = await vscode.window.showInputBox({
-            title: "Project Name",
-            prompt: "Use letters, numbers, underscores or hyphens; start with a letter.",
+            title: vscode.l10n.t("Project Name"),
+            prompt: vscode.l10n.t("Use letters, numbers, underscores or hyphens; start with a letter."),
             placeHolder: "my_esp_project",
             validateInput: value => {
                 const trimmed = value.trim();
                 return /^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(trimmed)
                     ? undefined
-                    : "Enter 1–48 characters, starting with a letter.";
+                    : vscode.l10n.t("Enter 1–48 characters, starting with a letter.");
             }
         });
 
@@ -198,11 +198,11 @@ export class ProjectCreationManager implements vscode.Disposable {
         }
 
         const folders = await vscode.window.showOpenDialog({
-            title: "Select Parent Directory",
+            title: vscode.l10n.t("Select Parent Directory"),
             canSelectFiles: false,
             canSelectFolders: true,
             canSelectMany: false,
-            openLabel: "Create Project Here"
+            openLabel: vscode.l10n.t("Create Project Here")
         });
 
         if (!folders?.[0]) {
@@ -249,7 +249,7 @@ export class ProjectCreationManager implements vscode.Disposable {
             settings = JSON.parse(await readFile(settingsPath, "utf8")) as Record<string, unknown>;
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-                throw new Error("Existing .vscode/settings.json is invalid JSON; refusing to overwrite it.");
+                throw new Error(vscode.l10n.t("Existing .vscode/settings.json is invalid JSON; refusing to overwrite it."));
             }
         }
 
@@ -299,13 +299,13 @@ export class ProjectCreationManager implements vscode.Disposable {
         }
 
         const install = await vscode.window.showWarningMessage(
-            "ESP-HAL project generation requires esp-generate. Install it now with Cargo?",
+            vscode.l10n.t("ESP-HAL project generation requires esp-generate. Install it now with Cargo?"),
             { modal: true },
-            "Install and Continue"
+            vscode.l10n.t("Install and Continue")
         );
 
-        if (install !== "Install and Continue") {
-            throw new Error("ESP-HAL project creation cancelled: esp-generate is not installed.");
+        if (install !== vscode.l10n.t("Install and Continue")) {
+            throw new Error(vscode.l10n.t("ESP-HAL project creation cancelled: esp-generate is not installed."));
         }
 
         this.output.appendLine("[RUST SETUP] Installing esp-generate with Cargo.");
@@ -320,14 +320,14 @@ export class ProjectCreationManager implements vscode.Disposable {
         });
 
         if (result.exitCode !== 0) {
-            throw new Error("Installing esp-generate failed. See ESP Native output.");
+            throw new Error(vscode.l10n.t("Installing esp-generate failed. See Output: ESP Native."));
         }
 
         try {
             await access(executable);
         } catch {
             throw new Error(
-                `Cargo reported success, but esp-generate was not found at: ${executable}`
+                vscode.l10n.t("Cargo reported success, but esp-generate was not found at: {0}", executable)
             );
         }
 
@@ -369,7 +369,7 @@ export class ProjectCreationManager implements vscode.Disposable {
 
         if (result.exitCode !== 0) {
             throw new Error(
-                "ESP-HAL project generation failed. Check the ESP Native output."
+                vscode.l10n.t("ESP-HAL project generation failed. Check Output: ESP Native.")
             );
         }
 
@@ -377,7 +377,7 @@ export class ProjectCreationManager implements vscode.Disposable {
             await access(path.join(destination, "Cargo.toml"));
         } catch {
             throw new Error(
-                "esp-generate completed but the expected Cargo.toml was not found."
+                vscode.l10n.t("esp-generate completed but the expected Cargo.toml was not found.")
             );
         }
     }
