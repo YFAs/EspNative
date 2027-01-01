@@ -344,9 +344,7 @@ private getBuildJobs(): {
 
         const pythonEnvPath = config.get<string>(
             "pythonEnvPath",
-            toolsPath
-                ? path.join(toolsPath, "python_env", "idf6.1_py3.15")
-                : ""
+            toolsPath ? path.join(toolsPath, "python_env", "idf") : ""
         );
 
         if (!idfPath || !toolsPath || !pythonEnvPath) {
@@ -360,7 +358,7 @@ private getBuildJobs(): {
         await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
-                title: vscode.l10n.t("Setting up ESP-IDF 6.1.1 environment"),
+                title: vscode.l10n.t("Setting up ESP-IDF environment"),
                 cancellable: true
             },
             async (_progress, token) => {
@@ -379,7 +377,9 @@ private getBuildJobs(): {
                             installTools: config.get<boolean>(
                                 "installTools",
                                 true
-                            )
+                            ),
+                            toolVersions: config.get<Record<string, string>>("toolVersions", {}),
+                            targets: [config.get<string>("target", "esp32s3")]
                         },
                         tokenSource.token
                     );
@@ -839,8 +839,22 @@ private getBuildJobs(): {
                 cachedTarget === target &&
                 makeProgram
             ) {
-                await access(makeProgram);
-                ninjaPath = makeProgram;
+                const selectedNinja = this.config()
+                    .get<Record<string, string>>("toolVersions", {}).ninja;
+                if (selectedNinja) {
+                    const selectedExecutable = path.join(
+                        state.paths!.toolsPath,
+                        "tools",
+                        "ninja",
+                        selectedNinja,
+                        process.platform === "win32" ? "ninja.exe" : "ninja"
+                    );
+                    await access(selectedExecutable);
+                    ninjaPath = selectedExecutable;
+                } else {
+                    await access(makeProgram);
+                    ninjaPath = makeProgram;
+                }
             }
         } catch {
             // Invalid or incomplete build cache:

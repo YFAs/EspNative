@@ -52,3 +52,17 @@ When changing ESP-IDF support, review IDF version parsing, installer arguments, 
 When changing ESP-HAL support, review rustup/espup installation checks, target triples, toolchain selection, generator and flash tool versions, Rust Analyzer settings, and Cargo output resolution.
 
 Update the corresponding user guides and troubleshooting pages whenever either backend changes.
+
+
+## Environment version marketplace
+
+The Environment Tools Marketplace is a separate host-tool workflow from the ESP-IDF component catalog. It obtains stable ESP-IDF release metadata from the Espressif GitHub API, verifies a shallow recursive Git checkout against the official release commit, and installs SDK versions side by side. Python runtimes are installed into a versioned private directory through the official Windows Python Install Manager. ESP-IDF-managed utilities are sourced from the active SDK's tools.json; exact name@version requests are sent to idf_tools.py, which owns platform selection, download and SHA-256 verification.
+
+Workspace selections are stored in espNative.toolVersions. The active SDK, base Python executable, and Python virtual-environment path are workspace settings. Do not remove previous SDK/tool versions automatically: several projects may intentionally pin different toolchain versions.
+
+When adding tools, keep the following invariants:
+- metadata comes from the selected SDK's tools.json, not user-supplied URLs;
+- selected tool names and versions must exist in that manifest and support the host platform;
+- selected export paths must stay inside the corresponding versioned tools directory;
+- selected version paths precede fallback ESP-IDF tool paths in the build environment;
+- the Doctor report must run against the same environment that the build commands use.

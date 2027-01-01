@@ -25,14 +25,14 @@ The target list is intentionally limited. Board-level flash, PSRAM, GPIO, USB, a
 
 ## ESP-IDF requirements
 
-- ESP-IDF checkout: exactly version 6.1.1 is accepted by the current IDF manager.
+- ESP-IDF checkout: use a stable release offered by the Environment Tools Marketplace. ESP-IDF 6.1.1 is the current validated baseline.
 - Base Python executable: selected through espNative.pythonPath or automatic discovery.
 - ESP-IDF Python virtual environment: directory configured through espNative.pythonEnvPath.
 - ESP-IDF tools root: configured through espNative.toolsPath.
 - Version-specific constraints file: <toolsPath>/espidf.constraints.v6.1.txt.
 - Toolchain packages for ESP32-S3 and/or ESP32-C3, CMake, and Ninja.
 
-The current development environment uses Python 3.15.x. Use a Python version compatible with the selected ESP-IDF 6.1.1 constraints file; a Python executable running successfully by itself does not prove that the IDF Python dependencies are installed.
+The current development environment uses Python 3.15.x. Use a Python version compatible with the selected ESP-IDF release's constraints file; a Python executable running successfully by itself does not prove that the IDF Python dependencies are installed.
 
 The setup workflow can request Xtensa and RISC-V compiler packages, CMake, Ninja, ESP-IDF ROM files, and helper tools. When automatic installation is disabled, the required tools must already be available under the configured tools root.
 

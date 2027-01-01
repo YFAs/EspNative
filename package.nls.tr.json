@@ -26,10 +26,10 @@
   "espNative.command.updateAllComponents": "ESP Native: Tüm Bileşenleri Güncelle",
   "espNative.command.rollbackComponent": "ESP Native: Bileşen Sürümünü Geri Al",
   "espNative.command.checkComponentUpdates": "ESP Native: Bileşen Güncellemelerini Denetle",
-  "espNative.settings.idfPath.description": "ESP-IDF v6.1.1 kaynak dizininin yolu.",
+  "espNative.settings.idfPath.description": "Seçili ESP-IDF kaynak dizininin yolu.",
   "espNative.settings.buildJobsMode.description": "Otomatik, manuel veya turbo paralel derleme modunu seçin.",
   "espNative.settings.buildJobs.description": "Manuel modda kullanılacak paralel derleme işi sayısı.",
-  "espNative.settings.pythonPath.description": "Temel Python 3.15 çalıştırılabilir dosyası. Otomatik bulma için boş bırakın.",
+  "espNative.settings.pythonPath.description": "Seçili temel Python 3 çalıştırılabilir dosyası. Otomatik bulma için boş bırakın.",
   "espNative.settings.toolsPath.description": "ESP-IDF araç dizini. Örnek: C:\\ESP32\\TOOLCHAIN.",
   "espNative.settings.pythonEnvPath.description": "ESP-IDF Python sanal ortam dizini.",
   "espNative.settings.target.description": "Seçili ESP mikrodenetleyici hedefi.",
@@ -40,5 +40,7 @@
   "espNative.settings.buildStorageMode.description": "Derleme depolama yöntemini seçin.",
   "espNative.settings.framework.description": "ESP Native tarafından algılanan veya seçilen proje altyapısı.",
   "espNative.view.workspace": "Çalışma Alanı",
-  "espNative.command.refreshWorkspace": "ESP Native: Çalışma Alanı Dosyalarını Yenile"
+  "espNative.command.refreshWorkspace": "ESP Native: Çalışma Alanı Dosyalarını Yenile",
+  "espNative.command.browseEnvironmentTools": "ESP Native: Geliştirme Ortamı Araçları Mağazası",
+  "espNative.settings.toolVersions.description": "Bu çalışma alanı için seçilen ESP-IDF araç sürümleri. Geliştirme Ortamı Araçları Mağazası'ndan yönetin."
 }

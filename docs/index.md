@@ -26,6 +26,7 @@ Read the [Rust ESP-HAL workflow](user-guide/rust-esphal.md). It explains rustup,
 - [Activity Bar](user-guide/activity-bar.md)
 - [Workspace file explorer](user-guide/workspace-view.md)
 - [Component Marketplace](user-guide/component-marketplace.md)
+- [Environment Tools Marketplace](user-guide/environment-tools-marketplace.md)
 
 ### Tuning build performance
 

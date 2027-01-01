@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — environment tools marketplace (2027-01-01)
+
+- Added a separate Environment Tools Marketplace for side-by-side ESP-IDF SDK releases, Python runtimes and ESP-IDF-managed host tools.
+- Added workspace-level tool version selections and activation of selected export paths for the build environment.
+- Delegated ESP-IDF tool downloads to the SDK installer so platform-specific SHA-256 checks remain enforced.
+- Removed the single-patch ESP-IDF validation restriction and the hardcoded Python 3.15 discovery requirement.
+
 ## Unreleased — documentation refresh (2027-01-01)
 
 - Reworked the top-level README to describe both ESP-IDF and Rust ESP-HAL workflows.

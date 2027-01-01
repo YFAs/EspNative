@@ -58,6 +58,10 @@
         "title": "%espNative.command.setupEnvironment%"
       },
       {
+        "command": "espNative.browseEnvironmentTools",
+        "title": "%espNative.command.browseEnvironmentTools%"
+      },
+      {
         "command": "espNative.setupRustEnvironment",
         "title": "%espNative.command.setupRustEnvironment%"
       },
@@ -273,6 +277,14 @@
             "Follow the Visual Studio Code display language."
           ],
           "description": "Language used by the ESP Native interface."
+        },
+        "espNative.toolVersions": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "%espNative.settings.toolVersions.description%"
         }
       }
     }

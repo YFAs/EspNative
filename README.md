@@ -11,7 +11,7 @@ The extension supports two separate project backends:
 | ESP-IDF | C / C++ | CMake + Ninja through ESP-IDF | idf.py | ESP-IDF monitor | FreeRTOS |
 | ESP-HAL | Rust, no_std | Cargo | espflash | espflash monitor | Bare-metal or Embassy async |
 
-The current validated ESP-IDF baseline is **ESP-IDF 6.1.1**. The primary and best-documented host is **Windows 10/11** with a local VS Code workspace.
+The current validated ESP-IDF baseline is **ESP-IDF 6.1.1**. The Environment Tools Marketplace can install and select other stable releases; each alternative release still needs project-level validation. The primary and best-documented host is **Windows 10/11** with a local VS Code workspace.
 
 ## Capabilities
 
@@ -62,7 +62,7 @@ The wizard refuses to overwrite an existing destination. See [Project creation](
 
 ### 3. Prepare the selected framework
 
-**ESP-IDF:** configure the IDF checkout, tools directory, and Python environment, then run **ESP Native: Setup ESP-IDF Environment**. The current manager validates ESP-IDF 6.1.1.
+**ESP-IDF:** configure the IDF checkout, tools directory, and Python environment, then run **ESP Native: Setup ESP-IDF Environment**. The environment manager validates the selected SDK version and its matching Python constraints.
 
 **ESP-HAL:** install Rust with rustup first, restart VS Code, then run **ESP Native: Check / Install Rust Tools**. The command checks installed components and asks before installing only missing items. See [Rust ESP-HAL workflow](docs/user-guide/rust-esphal.md).
 
@@ -167,7 +167,7 @@ The following names are the English command titles from the current package loca
 
 ## Important limitations
 
-- The current ESP-IDF manager requires exactly ESP-IDF 6.1.1.
+- ESP-IDF versions available from the Environment Tools Marketplace are selected per workspace; ESP-IDF 6.1.1 remains the current validated baseline.
 - The documented target list is limited to ESP32-S3 and ESP32-C3.
 - The current ESP-HAL backend supports one binary Cargo target per project.
 - ESP-HAL monitoring opens an external VS Code terminal running espflash; ESP-IDF uses its managed monitor path.

@@ -33,13 +33,13 @@ Do not delete an existing working environment before saving the Doctor report an
 
 ## ESP-IDF version mismatch
 
-The current manager requires exactly 6.1.1. It reads version metadata from:
+The manager reads the selected SDK version from:
 
 ~~~text
 <IDF_PATH>/tools/cmake/version.cmake
 ~~~
 
-Point espNative.idfPath to the intended 6.1.1 checkout. Do not edit version.cmake to make another version appear to be 6.1.1.
+Point espNative.idfPath to the intended ESP-IDF checkout. Do not edit version.cmake to make one release appear to be another.
 
 ## Constraints file missing or empty
 
@@ -69,7 +69,7 @@ Check the actual executable configured in VS Code settings and the interpreter u
 ## Recovery sequence
 
 1. Verify idfPath, toolsPath, pythonPath, and pythonEnvPath individually.
-2. Confirm ESP-IDF version 6.1.1.
+2. Confirm that the selected ESP-IDF release and its Python constraints are compatible.
 3. Confirm the constraints file exists and is non-empty.
 4. Run Setup ESP-IDF Environment.
 5. Run **ESP Native: Run Diagnostics**.

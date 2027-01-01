@@ -49,4 +49,6 @@ export interface EnvironmentSetupOptions {
     readonly pythonPath?: string;
     readonly pythonEnvPath: string;
     readonly installTools?: boolean;
+    readonly toolVersions?: Readonly<Record<string, string>>;
+    readonly targets?: readonly string[];
 }

@@ -25,13 +25,13 @@ This section is required only for ESP-IDF projects.
 
 ### ESP-IDF checkout
 
-Use ESP-IDF 6.1.1. The configured IDF path must be the repository root, for example:
+Use a stable ESP-IDF release from the Environment Tools Marketplace. ESP-IDF 6.1.1 is the current validated baseline. The configured IDF path must be the selected repository root, for example:
 
 ~~~text
 C:/ESP32/SDK/esp-idf
 ~~~
 
-The current IDF validation expects files including tools/idf.py, tools/idf_tools.py, tools/tools.json, and tools/cmake/version.cmake. The version values in version.cmake must identify 6.1.1.
+The IDF validation expects files including tools/idf.py, tools/idf_tools.py, tools/tools.json, and tools/cmake/version.cmake. The version values in version.cmake determine the active SDK version and the matching constraints file.
 
 ### Tools root
 

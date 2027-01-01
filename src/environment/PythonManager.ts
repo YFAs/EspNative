@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { access, readFile } from "node:fs/promises";
+import { access, readFile, readdir } from "node:fs/promises";
 import * as vscode from "vscode";
 import { ProcessRunner } from "../core/ProcessRunner";
 import type { PythonInfo } from "../types/environment";
@@ -28,15 +28,36 @@ export class PythonManager {
 
         if (process.platform === "win32") {
             const local = process.env.LOCALAPPDATA ?? "";
-            values.push(
-                "C:\\Python315\\python.exe",
-                "C:\\Program Files\\Python315\\python.exe",
-                path.join(local, "Programs", "Python", "Python315", "python.exe")
-            );
+            const roots = [
+                path.join(local, "Programs", "Python"),
+                path.join(process.env.ProgramFiles ?? "C:\\Program Files", "Python"),
+                "C:\\Python"
+            ];
+            for (const root of roots) {
+                try {
+                    const entries = await readdir(root, { withFileTypes: true });
+                    for (const entry of entries) {
+                        if (!entry.isDirectory() || !/^Python\d+/i.test(entry.name)) continue;
+                        values.push(path.join(root, entry.name, "python.exe"));
+                    }
+                } catch { /* optional Python installation root */ }
+            }
+
+            const launcher = await this.runner.run({
+                command: "py",
+                args: ["-0p"],
+                cwd: process.env.USERPROFILE ?? process.cwd(),
+                env: { ...process.env },
+                maxOutputCharacters: 20000
+            }).catch(() => undefined);
+            if (launcher?.exitCode === 0) {
+                const matches = launcher.stdout.match(/[A-Za-z]:\\[^\r\n]*?python(?:w)?\.exe/gi) ?? [];
+                values.push(...matches);
+            }
         } else {
-            values.push("/usr/bin/python3", "/usr/local/bin/python3");
+            values.push("/usr/bin/python3", "/usr/local/bin/python3", "/opt/homebrew/bin/python3");
         }
-        return [...new Set(values)];
+        return [...new Set(values.map(value => path.resolve(value)))];
     }
 
     public async discover(configured?: string,
@@ -60,7 +81,7 @@ export class PythonManager {
             if (!result || result.exitCode !== 0) continue;
             try {
                 const version = JSON.parse(result.stdout.trim()) as number[];
-                if (version[0] === 3 && version[1] === 15) {
+                if (version[0] === 3 && Number.isInteger(version[1]) && version[1] >= 8) {
                     return {
                         executable: candidate,
                         major: version[0],
@@ -71,7 +92,7 @@ export class PythonManager {
                 }
             } catch { /* try next candidate */ }
         }
-        throw new Error("Python 3.15 was not found. Configure espNative.pythonPath.");
+        throw new Error("A supported Python 3 installation was not found. Choose one in the Environment Tools Marketplace or configure espNative.pythonPath.");
     }
 
     public getVenvPythonPath(venvPath: string): string {
@@ -106,7 +127,7 @@ export class PythonManager {
             maxOutputCharacters: 100_000
         });
         if (result.exitCode !== 0) {
-            throw new Error(`Python venv creation failed:\n${result.stderr}`);
+            throw new Error("Python virtual environment creation failed:\n" + result.stderr);
         }
         if (!(await this.validateVenv(venvPath, token))) {
             throw new Error("Created Python environment failed validation.");

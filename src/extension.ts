@@ -10,6 +10,7 @@ import { ComponentMarketplace } from "./component-manager/ComponentMarketplace";
 import { ComponentCommands } from "./component-manager/ComponentCommands";
 import { ComponentViewProvider } from "./views/ComponentViewProvider";
 import { ProjectCreationManager } from "./project/ProjectCreationManager";
+import { EnvironmentToolsMarketplace } from "./environment/EnvironmentToolsMarketplace";
 
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel("ESP Native");
@@ -23,6 +24,9 @@ export function activate(context: vscode.ExtensionContext): void {
     );
     const viewProvider = new EspNativeViewProvider(environment, serial);
     const workspaceProvider = new WorkspaceViewProvider();
+    const environmentToolsMarketplace = new EnvironmentToolsMarketplace(
+        runner, environment, status, output
+    );
     const componentMarketplace = new ComponentMarketplace();
     const componentViewProvider = new ComponentViewProvider(componentMarketplace);
     const componentCommands = new ComponentCommands(
@@ -58,7 +62,7 @@ export function activate(context: vscode.ExtensionContext): void {
     );
 
     context.subscriptions.push(
-        output, projectCreation, commands, componentCommands,
+        output, projectCreation, commands, environmentToolsMarketplace, componentCommands,
         componentViewProvider, componentTreeView, serial, status,
         viewProvider, treeView, workspaceProvider, workspaceTreeView,
         openSettings, refreshView, refreshWorkspace

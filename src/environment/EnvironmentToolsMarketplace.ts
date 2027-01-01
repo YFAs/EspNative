@@ -1,0 +1,497 @@
+import * as path from "node:path";
+import { access, mkdir, readFile, rename, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import * as vscode from "vscode";
+import { ProcessRunner } from "../core/ProcessRunner";
+import { PythonManager } from "./PythonManager";
+import { EnvironmentManager } from "./EnvironmentManager";
+import { StatusBarManager } from "../statusbar/StatusBarManager";
+
+interface EspIdfRelease {
+    readonly tag_name: string;
+    readonly published_at?: string;
+    readonly prerelease?: boolean;
+    readonly draft?: boolean;
+}
+
+interface ToolVersion {
+    readonly name: string;
+    readonly status?: string;
+    readonly [platform: string]: unknown;
+}
+
+interface ToolDefinition {
+    readonly name: string;
+    readonly description?: string;
+    readonly install?: string;
+    readonly supported_targets?: readonly string[];
+    readonly export_paths?: readonly (readonly string[])[];
+    readonly versions?: readonly ToolVersion[];
+}
+
+interface ToolManifest {
+    readonly tools?: readonly ToolDefinition[];
+}
+
+interface PythonVersionChoice {
+    readonly tag: string;
+    readonly version: string;
+}
+
+export class EnvironmentToolsMarketplace implements vscode.Disposable {
+    private readonly pythonManager: PythonManager;
+    private readonly command: vscode.Disposable;
+
+    public constructor(
+        private readonly runner: ProcessRunner,
+        private readonly environment: EnvironmentManager,
+        private readonly status: StatusBarManager,
+        private readonly output: vscode.OutputChannel
+    ) {
+        this.pythonManager = new PythonManager(runner);
+        this.command = vscode.commands.registerCommand(
+            "espNative.browseEnvironmentTools",
+            () => this.browse().catch(error => this.showError(error))
+        );
+    }
+
+    private showError(error: unknown): void {
+        const message = error instanceof Error ? error.message : String(error);
+        this.output.appendLine("[ENVIRONMENT MARKETPLACE] " + message);
+        void vscode.window.showErrorMessage(message);
+    }
+
+    private config(): vscode.WorkspaceConfiguration {
+        return vscode.workspace.getConfiguration("espNative");
+    }
+
+    private getPaths(): { idfPath: string; toolsPath: string; pythonEnvPath: string; pythonPath: string } {
+        const config = this.config();
+        const idfPath = config.get<string>("idfPath", "");
+        const toolsPath = config.get<string>("toolsPath", "");
+        const pythonPath = config.get<string>("pythonPath", "");
+        const pythonEnvPath = config.get<string>(
+            "pythonEnvPath",
+            path.join(toolsPath, "python_env", "idf")
+        );
+        if (!idfPath || !toolsPath) {
+            throw new Error(vscode.l10n.t(
+                "Configure espNative.idfPath and espNative.toolsPath before using the Environment Tools Marketplace."
+            ));
+        }
+        return { idfPath: path.resolve(idfPath), toolsPath: path.resolve(toolsPath), pythonEnvPath: path.resolve(pythonEnvPath), pythonPath };
+    }
+
+    private async fetchJson(url: string): Promise<unknown> {
+        const target = new URL(url);
+        if (target.protocol !== "https:" || target.hostname !== "api.github.com") {
+            throw new Error("Environment Marketplace rejected an untrusted metadata URL.");
+        }
+        const response = await fetch(target, {
+            headers: { "Accept": "application/vnd.github+json", "User-Agent": "ESP-Native-VSCode" },
+            signal: AbortSignal.timeout(20000)
+        });
+        if (!response.ok || new URL(response.url).hostname !== "api.github.com") {
+            throw new Error("Environment Marketplace metadata request failed: HTTP " + response.status);
+        }
+        return response.json() as Promise<unknown>;
+    }
+
+    private async runProgress<T>(
+        title: string,
+        operation: (token: vscode.CancellationToken) => Promise<T>
+    ): Promise<T> {
+        return vscode.window.withProgress(
+            { location: vscode.ProgressLocation.Notification, title, cancellable: true },
+            async (_progress, token) => operation(token)
+        );
+    }
+
+    private async browse(): Promise<void> {
+        const choice = await vscode.window.showQuickPick(
+            [
+                { label: "ESP-IDF SDK", description: vscode.l10n.t("Install another official ESP-IDF release side by side."), value: "idf" },
+                { label: "Python Runtime", description: vscode.l10n.t("Install and select a Python version for ESP-IDF."), value: "python" },
+                { label: vscode.l10n.t("ESP-IDF Tools"), description: vscode.l10n.t("Manage Ninja, CMake, compiler toolchains and other IDF tools."), value: "tools" }
+            ],
+            { title: vscode.l10n.t("Environment Tools Marketplace"), placeHolder: vscode.l10n.t("Choose an environment tool category"), matchOnDescription: true }
+        );
+        if (!choice) return;
+        if (choice.value === "idf") await this.browseIdf();
+        else if (choice.value === "python") await this.browsePython();
+        else await this.browseIdfTools();
+    }
+
+    private async browseIdf(): Promise<void> {
+        const paths = this.getPaths();
+        const releases = await this.runProgress(
+            vscode.l10n.t("Loading official ESP-IDF releases"),
+            async () => {
+                const data = await this.fetchJson("https://api.github.com/repos/espressif/esp-idf/releases?per_page=100");
+                if (!Array.isArray(data)) throw new Error("Unexpected ESP-IDF release metadata.");
+                return (data as EspIdfRelease[]).filter(item =>
+                    item && typeof item.tag_name === "string" &&
+                    /^v\d+\.\d+\.\d+$/.test(item.tag_name) &&
+                    item.draft !== true && item.prerelease !== true
+                );
+            }
+        );
+        if (releases.length === 0) throw new Error(vscode.l10n.t("No stable ESP-IDF releases were returned."));
+        const current = await this.readIdfVersion(paths.idfPath).catch(() => "");
+        const selected = await vscode.window.showQuickPick(
+            releases.map(release => ({
+                label: release.tag_name.replace(/^v/, ""),
+                description: release.tag_name === "v" + current ? vscode.l10n.t("Currently selected") : release.published_at?.slice(0, 10) ?? "",
+                detail: release.tag_name === "v" + current ? vscode.l10n.t("This SDK is currently configured for this workspace.") : vscode.l10n.t("Official Espressif stable release"),
+                tag: release.tag_name
+            })),
+            { title: vscode.l10n.t("Select ESP-IDF version"), placeHolder: vscode.l10n.t("Choose a stable ESP-IDF release"), matchOnDescription: true }
+        );
+        if (!selected) return;
+
+        const version = selected.tag.replace(/^v/, "");
+        if (current === version) {
+            await this.activateIdf(paths.idfPath, paths);
+            return;
+        }
+        const parent = path.dirname(paths.idfPath);
+        const destination = path.join(parent, "esp-idf-" + version);
+        const existing = await access(destination).then(() => true, () => false);
+        if (existing) {
+            const existingVersion = await this.readIdfVersion(destination).catch(() => "");
+            if (existingVersion !== version) {
+                throw new Error(vscode.l10n.t("The destination already exists and is not a valid ESP-IDF {0} installation: {1}", version, destination));
+            }
+            await this.activateIdf(destination, paths);
+            return;
+        }
+
+        const answer = await vscode.window.showWarningMessage(
+            vscode.l10n.t("Install ESP-IDF {0} into a separate directory? Existing SDKs will not be removed. Git and network access are required.", version),
+            { modal: true },
+            vscode.l10n.t("Install Version")
+        );
+        if (answer !== vscode.l10n.t("Install Version")) return;
+
+        await this.runProgress(vscode.l10n.t("Installing ESP-IDF {0}", version), async token => {
+            const metadata = await this.fetchJson("https://api.github.com/repos/espressif/esp-idf/commits/" + encodeURIComponent(selected.tag)) as { sha?: unknown };
+            if (typeof metadata.sha !== "string" || !/^[a-f0-9]{40}$/i.test(metadata.sha)) {
+                throw new Error("GitHub returned an invalid ESP-IDF release commit.");
+            }
+            await mkdir(parent, { recursive: true });
+            const staging = path.join(parent, ".esp-native-idf-" + randomUUID());
+            try {
+                const clone = await this.runner.run({
+                    command: "git",
+                    args: ["clone", "--quiet", "--branch", selected.tag, "--depth", "1", "--recursive", "https://github.com/espressif/esp-idf.git", staging],
+                    cwd: parent,
+                    env: { ...process.env },
+                    cancellationToken: token,
+                    maxOutputCharacters: 500_000,
+                    onOutput: (_stream, data) => this.output.append(data)
+                });
+                if (clone.exitCode !== 0) throw new Error("ESP-IDF clone failed:\n" + clone.stderr + "\n" + clone.stdout);
+                const head = await this.runner.run({
+                    command: "git",
+                    args: ["-C", staging, "rev-parse", "HEAD"],
+                    cwd: parent,
+                    env: { ...process.env },
+                    cancellationToken: token,
+                    maxOutputCharacters: 4096
+                });
+                if (head.exitCode !== 0 || head.stdout.trim().toLowerCase() !== metadata.sha.toLowerCase()) {
+                    throw new Error("ESP-IDF checkout commit does not match the official GitHub release commit. Installation was rejected.");
+                }
+                const actualVersion = await this.readIdfVersion(staging);
+                if (actualVersion !== version) throw new Error("ESP-IDF version in the downloaded source does not match the selected release.");
+                await rename(staging, destination);
+            } finally {
+                await rm(staging, { recursive: true, force: true }).catch(() => undefined);
+            }
+        });
+        await this.activateIdf(destination, paths);
+    }
+
+    private async activateIdf(
+        idfPath: string,
+        previous: { toolsPath: string; pythonEnvPath: string; pythonPath: string }
+    ): Promise<void> {
+        await this.config().update("idfPath", idfPath, vscode.ConfigurationTarget.Workspace);
+        const idfVersion = await this.readIdfVersion(idfPath);
+        const pythonInfo = await this.pythonManager.discover(previous.pythonPath || undefined);
+        const pythonEnvPath = path.join(
+            path.dirname(previous.pythonEnvPath),
+            "idf" + idfVersion + "_py" + pythonInfo.major + "." + pythonInfo.minor
+        );
+        await this.config().update("pythonEnvPath", pythonEnvPath, vscode.ConfigurationTarget.Workspace);
+        await this.applyEnvironment();
+    }
+
+    private async readIdfVersion(idfPath: string): Promise<string> {
+        const file = path.join(idfPath, "tools", "cmake", "version.cmake");
+        const content = await readFile(file, "utf8");
+        const get = (key: string): string | undefined =>
+            content.match(new RegExp("set\\s*\\(\\s*IDF_VERSION_" + key + "\\s+(\\d+)\\s*\\)", "i"))?.[1];
+        const major = get("MAJOR"), minor = get("MINOR"), patch = get("PATCH");
+        if (!major || !minor || !patch) throw new Error("Could not determine the ESP-IDF version from " + file);
+        return major + "." + minor + "." + patch;
+    }
+
+    private async browsePython(): Promise<void> {
+        if (process.platform !== "win32") {
+            throw new Error(vscode.l10n.t("Python runtime installation through the official Python Install Manager is currently supported on Windows only."));
+        }
+        const paths = this.getPaths();
+        const manager = await this.findPythonManager();
+        const versions = manager.versions;
+        if (versions.length === 0) throw new Error(vscode.l10n.t("The Python Install Manager did not return any installable Python versions."));
+        const current = paths.pythonPath
+            ? await this.pythonManager.discover(paths.pythonPath).catch(() => undefined)
+            : undefined;
+        const selected = await vscode.window.showQuickPick(
+            versions.map(item => ({
+                label: item.version,
+                description: current?.version === item.version ? vscode.l10n.t("Currently selected") : item.tag,
+                detail: item.tag,
+                tag: item.tag,
+                version: item.version
+            })),
+            { title: vscode.l10n.t("Select Python version"), placeHolder: vscode.l10n.t("Choose an official Python 3 runtime"), matchOnDescription: true }
+        );
+        if (!selected) return;
+
+        if (current?.version === selected.version) {
+            await this.applyEnvironment();
+            return;
+        }
+        const parent = path.dirname(paths.pythonEnvPath);
+        const target = path.join(parent, "runtimes", selected.tag.replace(/[^A-Za-z0-9._-]/g, "_"));
+        const executable = path.join(target, "python.exe");
+        const installed = await access(executable).then(() => true, () => false);
+        if (!installed) {
+            const answer = await vscode.window.showWarningMessage(
+                vscode.l10n.t("Install Python {0} in the ESP Native runtimes folder? The existing Python installations will not be changed.", selected.version),
+                { modal: true },
+                vscode.l10n.t("Install Version")
+            );
+            if (answer !== vscode.l10n.t("Install Version")) return;
+            await this.runProgress(vscode.l10n.t("Installing Python {0}", selected.version), async token => {
+                await mkdir(path.dirname(target), { recursive: true });
+                const result = await this.runner.run({
+                    command: manager.command,
+                    args: ["install", "--target=" + target, selected.tag],
+                    cwd: parent,
+                    env: { ...process.env },
+                    cancellationToken: token,
+                    maxOutputCharacters: 300_000,
+                    onOutput: (_stream, data) => this.output.append(data)
+                });
+                if (result.exitCode !== 0) throw new Error("Python installation failed:\n" + result.stderr + "\n" + result.stdout);
+                await access(executable).catch(() => {
+                    throw new Error("Python Install Manager completed, but python.exe was not found in the selected target directory.");
+                });
+            });
+        }
+        const installedInfo = await this.pythonManager.discover(executable);
+        const idfVersion = await this.readIdfVersion(paths.idfPath);
+        const pythonEnvPath = path.join(
+            parent,
+            "idf" + idfVersion + "_py" + installedInfo.major + "." + installedInfo.minor
+        );
+        await this.config().update("pythonPath", executable, vscode.ConfigurationTarget.Workspace);
+        await this.config().update("pythonEnvPath", pythonEnvPath, vscode.ConfigurationTarget.Workspace);
+        await this.applyEnvironment();
+    }
+
+    private async findPythonManager(): Promise<{ command: string; versions: PythonVersionChoice[] }> {
+        const commands = process.platform === "win32" ? ["pymanager", "py"] : [];
+        for (const command of commands) {
+            const result = await this.runner.run({
+                command,
+                args: ["list", "--online", "--format=json"],
+                cwd: process.env.USERPROFILE ?? process.cwd(),
+                env: { ...process.env },
+                maxOutputCharacters: 200_000
+            }).catch(() => undefined);
+            if (!result || result.exitCode !== 0) continue;
+            const versions = this.parsePythonVersions(result.stdout);
+            if (versions.length > 0) return { command, versions };
+        }
+        throw new Error(vscode.l10n.t("Python Install Manager was not found or did not provide an online version list. Install the official Python Install Manager, then restart VS Code."));
+    }
+
+    private parsePythonVersions(text: string): PythonVersionChoice[] {
+        let parsed: unknown;
+        try { parsed = JSON.parse(text); } catch { return []; }
+        const found = new Map<string, PythonVersionChoice>();
+        const visit = (value: unknown): void => {
+            if (Array.isArray(value)) {
+                for (const item of value) visit(item);
+                return;
+            }
+            if (typeof value !== "object" || value === null) return;
+            const record = value as Record<string, unknown>;
+            if (record.prerelease === true || record.isPrerelease === true || record.prerelease === "true") return;
+            const rawTag = [record.tag, record.tag_name, record.version, record.name]
+                .find(item => typeof item === "string" && /^3\.\d+(?:\.\d+)?$/.test(item));
+            if (typeof rawTag === "string") {
+                const version = rawTag.match(/^3\.\d+(?:\.\d+)?$/)?.[0];
+                if (version) found.set(rawTag, { tag: rawTag, version });
+            }
+            for (const child of Object.values(record)) visit(child);
+        };
+        visit(parsed);
+        return [...found.values()].sort((a, b) => {
+            const left = a.version.split(".").map(Number), right = b.version.split(".").map(Number);
+            for (let i = 0; i < Math.max(left.length, right.length); i++) {
+                const delta = (right[i] ?? 0) - (left[i] ?? 0);
+                if (delta !== 0) return delta;
+            }
+            return 0;
+        });
+    }
+
+    private platformKey(): string {
+        if (process.platform === "win32") return process.arch === "arm64" ? "win-arm64" : process.arch === "ia32" ? "win32" : "win64";
+        if (process.platform === "darwin") return process.arch === "arm64" ? "macos-arm64" : "macos";
+        if (process.platform === "linux") return process.arch === "arm64" ? "linux-arm64" : process.arch === "ia32" ? "linux-i686" : "linux-amd64";
+        throw new Error("This operating system is not supported by the ESP-IDF tool catalog.");
+    }
+
+    private async browseIdfTools(): Promise<void> {
+        const paths = this.getPaths();
+        const manifestPath = path.join(paths.idfPath, "tools", "tools.json");
+        const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as ToolManifest;
+        if (!Array.isArray(manifest.tools)) throw new Error("ESP-IDF tools.json is invalid.");
+        const platform = this.platformKey();
+        const target = this.config().get<string>("target", "esp32s3");
+        const tools = manifest.tools.filter(tool =>
+            tool.install !== "never" &&
+            (!tool.supported_targets?.length || tool.supported_targets.includes("all") || tool.supported_targets.includes(target)) &&
+            Array.isArray(tool.versions) &&
+            tool.versions.some(version => version.name && typeof version[platform] === "object")
+        );
+        const selectedVersions = this.config().get<Record<string, string>>("toolVersions", {});
+        const selectedTool = await vscode.window.showQuickPick(
+            await Promise.all(tools.map(async tool => {
+                const installed = (await Promise.all((tool.versions ?? []).map(async version =>
+                    access(path.join(paths.toolsPath, "tools", tool.name, version.name)).then(() => version.name, () => undefined)
+                ))).filter((value): value is string => !!value);
+                const active = selectedVersions[tool.name];
+                return {
+                    label: tool.name,
+                    description: active ? vscode.l10n.t("Selected: {0}", active) : installed.length ? vscode.l10n.t("Installed: {0}", installed.join(", ")) : vscode.l10n.t("Not installed"),
+                    detail: tool.description ?? "",
+                    tool,
+                    installed
+                };
+            })),
+            { title: vscode.l10n.t("Select ESP-IDF tool"), placeHolder: vscode.l10n.t("Search Ninja, CMake, compiler toolchains and more"), matchOnDescription: true, matchOnDetail: true }
+        );
+        if (!selectedTool) return;
+        const versions = (selectedTool.tool.versions ?? [])
+            .filter(version => typeof version[platform] === "object")
+            .sort((a, b) => {
+                if (a.status === "recommended" && b.status !== "recommended") return -1;
+                if (b.status === "recommended" && a.status !== "recommended") return 1;
+                return b.name.localeCompare(a.name, undefined, { numeric: true });
+            });
+        const active = selectedVersions[selectedTool.tool.name];
+        const selected = await vscode.window.showQuickPick(
+            versions.map(version => ({
+                label: version.name,
+                description: version.name === active ? vscode.l10n.t("Currently selected") : selectedTool.installed.includes(version.name) ? vscode.l10n.t("Installed") : "",
+                detail: version.status ?? "",
+                version: version.name
+            })),
+            { title: vscode.l10n.t("Select {0} version", selectedTool.tool.name), placeHolder: vscode.l10n.t("Choose the version to install or activate") }
+        );
+        if (!selected) return;
+
+        const versionPath = path.join(paths.toolsPath, "tools", selectedTool.tool.name, selected.version);
+        const isInstalled = await access(versionPath).then(() => true, () => false);
+        if (!isInstalled) {
+            const answer = await vscode.window.showWarningMessage(
+                vscode.l10n.t("Install {0} version {1} using the official ESP-IDF installer? The installer verifies the download checksum.", selectedTool.tool.name, selected.version),
+                { modal: true },
+                vscode.l10n.t("Install Version")
+            );
+            if (answer !== vscode.l10n.t("Install Version")) return;
+
+            const python = await this.pythonManager.discover(paths.pythonPath || undefined);
+            const idfTools = path.join(paths.idfPath, "tools", "idf_tools.py");
+            const target = this.config().get<string>("target", "esp32s3");
+            await this.runProgress(vscode.l10n.t("Installing {0} {1}", selectedTool.tool.name, selected.version), async token => {
+                const result = await this.runner.run({
+                    command: python.executable,
+                    args: [idfTools, "--non-interactive", "install", "--targets=" + target, selectedTool.tool.name + "@" + selected.version],
+                    cwd: paths.idfPath,
+                    env: { ...process.env, IDF_PATH: paths.idfPath, IDF_TOOLS_PATH: paths.toolsPath },
+                    cancellationToken: token,
+                    maxOutputCharacters: 500_000,
+                    onOutput: (_stream, data) => this.output.append(data)
+                });
+                if (result.exitCode !== 0) throw new Error("ESP-IDF tool installation failed:\n" + result.stderr + "\n" + result.stdout);
+            });
+        }
+
+        const updated = { ...selectedVersions, [selectedTool.tool.name]: selected.version };
+        await this.config().update("toolVersions", updated, vscode.ConfigurationTarget.Workspace);
+        await this.applyEnvironment();
+    }
+
+    private async validateToolSelectionsForSdk(idfPath: string): Promise<void> {
+        const config = this.config();
+        const selected = config.get<Record<string, string>>("toolVersions", {});
+        const manifest = JSON.parse(await readFile(path.join(idfPath, "tools", "tools.json"), "utf8")) as ToolManifest;
+        if (!Array.isArray(manifest.tools)) throw new Error("ESP-IDF tools.json is invalid.");
+        const platform = this.platformKey();
+        const target = config.get<string>("target", "esp32s3");
+        const definitions = new Map(manifest.tools.map(tool => [tool.name, tool]));
+        const compatible: Record<string, string> = {};
+        const removed: string[] = [];
+        for (const [name, version] of Object.entries(selected)) {
+            const definition = definitions.get(name);
+            const supportsTarget = !definition?.supported_targets?.length ||
+                definition.supported_targets.includes("all") ||
+                definition.supported_targets.includes(target);
+            const supportsVersion = definition?.versions?.some(item =>
+                item.name === version && typeof item[platform] === "object"
+            ) === true;
+            if (supportsTarget && supportsVersion) compatible[name] = version;
+            else removed.push(name + "@" + version);
+        }
+        if (removed.length > 0) {
+            await config.update("toolVersions", compatible, vscode.ConfigurationTarget.Workspace);
+            this.output.appendLine("[ENVIRONMENT MARKETPLACE] Removed versions not supported by the selected SDK/platform/target: " + removed.join(", "));
+            void vscode.window.showWarningMessage(
+                vscode.l10n.t("Some selected tool versions are unavailable in the chosen ESP-IDF SDK and were cleared: {0}", removed.join(", "))
+            );
+        }
+    }
+
+    private async applyEnvironment(): Promise<void> {
+        const paths = this.getPaths();
+        await this.validateToolSelectionsForSdk(paths.idfPath);
+        const config = this.config();
+        const state = await this.runProgress(
+            vscode.l10n.t("Activating selected environment versions"),
+            async token => this.environment.setup({
+                idfPath: paths.idfPath,
+                toolsPath: paths.toolsPath,
+                pythonPath: config.get<string>("pythonPath", "") || undefined,
+                pythonEnvPath: paths.pythonEnvPath,
+                installTools: config.get<boolean>("installTools", true),
+                toolVersions: config.get<Record<string, string>>("toolVersions", {}),
+                targets: [config.get<string>("target", "esp32s3")]
+            }, token)
+        );
+        this.status.setEnvironment(state.ready, "espidf");
+        this.output.appendLine("[ENVIRONMENT MARKETPLACE] Activated ESP-IDF " + state.idf?.version + " with Python " + state.python?.version + ".");
+        void vscode.window.showInformationMessage(vscode.l10n.t("Environment versions were installed and activated."));
+    }
+
+    public dispose(): void {
+        this.command.dispose();
+    }
+}
