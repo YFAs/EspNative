@@ -987,7 +987,7 @@ private getBuildJobs(): {
         const result = await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
-                title: "ESP Native: Building",
+                title: vscode.l10n.t("ESP Native: Building"),
                 cancellable: true
             },
             async (_progress, token) => {
@@ -1052,7 +1052,7 @@ private getBuildJobs(): {
             this.config().get<string>("port", "");
 
         if (!port) {
-            throw new Error("Select a serial port first.");
+            throw new Error(vscode.l10n.t("Select a serial port first."));
         }
 
         SecurityValidator.validateSerialPort(port);
