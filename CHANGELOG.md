@@ -8,6 +8,10 @@
 - Added Rust-specific troubleshooting and AI project-generation guidance.
 - Clarified that the Component Marketplace manages ESP-IDF components, not Cargo crates.
 - Removed obsolete documentation assumptions that treated ESP Native as an ESP-IDF-only extension.
+- Simplified Marketplace discovery into one searchable list with category, developer, and source-language matching.
+- Added developer/maintainer, programming-language, and README-language metadata to component details.
+- Added integrity-checked README.md previews in VS Code and a link to the pinned source directory.
+- Kept older component manifests backward-compatible when optional authorship/language/README fields are absent.
 
 ## 2026-12-27 — Component Marketplace and documentation baseline
 

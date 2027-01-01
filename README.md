@@ -20,7 +20,7 @@ The current validated ESP-IDF baseline is **ESP-IDF 6.1.1**. The primary and bes
 - **Rust ESP-HAL workflow:** Rust toolchain checks, ESP-HAL project generation, Cargo release builds, espflash programming, serial monitoring, and Rust diagnostics.
 - **Native VS Code interface:** ESP Native Activity Bar, project/status view, workspace file explorer, and Components view.
 - **Adaptive build scheduling:** Automatic, Manual, and Turbo job-count policies.
-- **Component Marketplace:** catalog browsing, dependency planning, installation, update, rollback, application CMake integration, and guarded uninstall for ESP-IDF components.
+- **Component Marketplace:** searchable component catalog with developer and programming-language metadata, verified README previews, dependency planning, installation, update, rollback, application CMake integration, and guarded uninstall for ESP-IDF components.
 - **Localization:** English and Turkish interface strings, with a system-language option for extension-owned UI text.
 - **Diagnostics:** framework-aware Doctor reports and a dedicated Output channel.
 
@@ -109,7 +109,7 @@ Build artifacts stay on the normal configured filesystem. ESP Native does not cr
 
 ## Component Marketplace
 
-The Components view is intended for ESP-IDF application components. It can browse the repository registry, plan declared Marketplace dependencies, install packages, integrate selected dependencies into main/CMakeLists.txt, check for updates, roll back to saved versions, and uninstall only when integrity checks pass.
+The Components view is intended for ESP-IDF application components. It can browse the repository registry, search by name/description/category/developer/language, show authorship and source-language metadata, open verified README.md files in the VS Code Markdown preview, plan declared Marketplace dependencies, install packages, integrate selected dependencies into main/CMakeLists.txt, check for updates, roll back to saved versions, and uninstall only when integrity checks pass.
 
 Marketplace installation does not automatically add a component to the application's dependency list. Use **Add to Application** and review the proposed REQUIRES or PRIV_REQUIRES change. The registry is maintained separately from the extension code; available packages may change over time.
 

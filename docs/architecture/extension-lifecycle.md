@@ -1,46 +1,40 @@
 # Extension lifecycle and VS Code integration
 
-This page describes activation, view registration, and resource disposal.
+This page explains the extension activation and disposal flow.
 
 ## Activation
 
-The extension entry point is src/extension.ts. The package metadata points VS Code to out/extension.js and requests activation after startup finishes.
+The extension entry point is `src/extension.ts`. The package metadata points VS Code to the compiled entry file `./out/extension.js` and activates the extension after startup finishes.
 
-Activation creates the ESP Native Output channel and shared ProcessRunner, EnvironmentManager, SerialManager, and StatusBarManager services. It then constructs project creation, command, Marketplace, and view managers.
+During activation, the extension creates:
 
-Three native TreeViews are registered inside the ESP Native Activity Bar container:
-- espNative.sidebar — main workflow/status view;
-- espNative.workspace — workspace file explorer;
-- espNative.components — Marketplace and installed packages.
+- An Output channel named `ESP Native`.
+- A `ProcessRunner`.
+- An `EnvironmentManager` that uses the process runner.
+- A `SerialManager`.
+- A `StatusBarManager`.
+- A `CommandManager` wired to the services.
+- An `EspNativeViewProvider` and TreeView with ID `espNative.sidebar`.
 
-The extension registers commands for settings and view refresh and stores disposables in ExtensionContext.subscriptions.
+It also registers the Open Settings command and Refresh View command, places disposables in `ExtensionContext.subscriptions`, initializes the target and serial status from workspace settings, sets the environment status to not-ready at activation, and writes an activation message.
 
-## Project-aware behavior
+## Deactivation and disposal
 
-ProjectCreationManager implements the project wizard and invokes the appropriate generator/creator. It writes .esp-native/project.json plus workspace settings.
+VS Code disposables registered with the extension context are disposed when the extension host deactivates or reloads. Managers that own child processes, terminals, event emitters, or VS Code registrations must release those resources through their `dispose` implementations.
 
-CommandManager routes operational commands using project metadata. RustProjectManager is created as part of the command layer and owns the ESP-HAL build, flash, monitor, clean, and Doctor behavior.
+The extension's `deactivate` function does not perform a separate lengthy teardown in the recorded implementation; registered disposables are the primary cleanup mechanism.
 
-## Localization
+## UI architecture
 
-The extension has package localization files for contributed command/view/settings labels and an internal helper for selected TreeView and runtime messages. The espNative.language setting supports en, tr, and system for the internal helper.
+The main view is created with `vscode.window.createTreeView`. A TreeView is a native VS Code view and should be updated through its data provider and refresh event. The current architecture does not depend on a Webview for the main sidebar.
 
-When adding user-visible strings, use the existing localization path and keep English/Turkish resources aligned where they apply.
+## Developer maintenance guidance
 
-## Disposal
+When adding a new command:
 
-VS Code disposables registered with the extension context are released when the extension host deactivates or reloads. Managers that own terminals, child processes, event emitters, file watchers, and event subscriptions must release them in dispose.
-
-The Workspace provider owns a filesystem watcher and workspace-folder listener. Component and status providers own their configuration listeners and TreeView event emitters. RustProjectManager owns the ESP-HAL monitor terminal and its close listener.
-
-## Developer maintenance checklist
-
-When adding a project or backend feature:
-1. Update package command contributions if a new command is needed.
-2. Register the command in the appropriate manager.
-3. Add framework metadata and validation when required.
-4. Keep the backend independent from the other framework.
-5. Add or update UI strings and translations.
-6. Document user behavior and error paths.
-7. Dispose all new watchers, listeners, terminals, and processes.
-8. Add tests for routing and failure behavior where feasible.
+1. Define its public command ID and title in `package.json`.
+2. Register the ID in the appropriate command-registration code.
+3. Keep command logic in the command manager or a dedicated service.
+4. Add the command to the user guide and troubleshooting coverage.
+5. Ensure errors reach the Output channel and user notification consistently.
+6. Add disposable cleanup for any event handlers, terminal, or child process introduced.

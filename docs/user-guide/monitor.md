@@ -1,44 +1,44 @@
 # Serial monitor
 
-The Monitor command opens the serial console for the selected board. The backend depends on the current project framework.
+Monitor opens the ESP-IDF serial monitor for the selected board. It is intended for observing boot messages, logs, runtime diagnostics, and application output.
 
-## Start a monitor
+## Start the monitor
 
 1. Connect the board.
-2. Run **ESP Native: Select Serial Port** if the current port is not selected.
-3. Confirm espNative.baudRate matches the firmware console setting. The default is 115200.
-4. Run **ESP Native: Open Serial Monitor**.
+2. Run **ESP Native: Select Serial Port** if no correct port is selected.
+3. Verify `espNative.baudRate` matches the firmware's console setting. The default is `115200`.
+4. Run **ESP Native: Monitor**.
 
-## ESP-IDF monitor
+The monitor receives the prepared ESP-IDF environment, Python virtual-environment path, ESP-IDF path, tools path, selected project directory, build directory, and baud rate.
 
-For ESP-IDF projects, ESP Native launches the ESP-IDF monitor using the configured IDF checkout, Python virtual environment, tools root, project directory, build directory, selected port, and baud rate.
+## Monitor process
 
-The extension manages the monitor process and its lifecycle through its serial subsystem. Close or stop the monitor session to release the port.
+The serial monitor is managed as a long-running child process and presented through a VS Code terminal/terminal-like session. It streams serial output while the process runs and maintains a running/stopped/failed lifecycle state.
 
-## ESP-HAL monitor
+The monitor is separate from the short-lived Build and Flash processes. It normally remains open until the user closes or stops the monitor session.
 
-For ESP-HAL projects, ESP Native opens an external VS Code terminal running espflash monitor with the selected port and baud rate. This terminal is separate from the managed ESP-IDF monitor path.
+## Read device logs
 
-Close the terminal to stop monitoring. Before flashing, the extension asks whether an active ESP-HAL monitor should be stopped.
+Use the serial output to check:
 
-## What to inspect
+- Whether ROM boot output appears.
+- Whether the bootloader starts.
+- Whether the partition table and application image are accepted.
+- Whether external memory or peripherals initialize.
+- Whether `app_main` starts.
+- Whether application logs, errors, or watchdog messages appear.
 
-The serial log can help determine whether:
-- ROM boot output is visible;
-- the bootloader starts;
-- the application image is accepted;
-- runtime memory and peripherals initialize;
-- app_main (ESP-IDF) or the Rust entry point begins execution;
-- application logs, errors, panics, or watchdog events occur.
+ESP-IDF log macros such as `ESP_LOGI`, `ESP_LOGW`, and `ESP_LOGE` are suitable for structured application diagnostics.
 
-A successful monitor launch only means the terminal/process started. It does not prove that the device is booting or transmitting at the expected rate.
+## Stop the monitor
+
+Close or stop the monitor terminal/session. The serial manager is responsible for stopping the child process and releasing its resources. Do not leave multiple monitor processes attached to the same COM port.
 
 ## Troubleshooting
 
-- **Garbled characters:** verify the baud rate and console configuration.
-- **No output:** check board power, port selection, cable, console routing, and firmware startup.
-- **Port cannot open:** close other serial programs.
-- **Repeated reset output:** inspect the first boot error and board configuration.
-- **Monitor remains active:** close its terminal/session and confirm the process exits.
+- Garbled characters: check baud rate and UART console configuration.
+- No output: check selected port, cable, board power, and console routing.
+- Port cannot be opened: close other serial applications.
+- Repeated reset messages: inspect the first boot error; the monitor is showing a firmware or hardware initialization problem rather than necessarily causing it.
 
 See [Serial errors](../troubleshooting/serial-errors.md).

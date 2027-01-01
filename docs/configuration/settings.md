@@ -1,85 +1,78 @@
 # ESP Native settings reference
 
-ESP Native contributes its settings under the espNative namespace. Run **ESP Native: Open Settings** to open the filtered settings page, or search for @ext:local.esp-native in VS Code Settings.
+ESP Native settings are contributed through VS Code's standard Settings system. Run **ESP Native: Open Settings** to open the filtered settings page, or open Settings and search for `@ext:local.esp-native`.
 
-The table below is aligned with the current package.json schema. Defaults and accepted values may change in later releases; the checked-out package.json is authoritative.
+The table below reflects settings found in the project configuration records and the current development decisions. If the live `package.json` in your checkout declares a different default or enum, use that exact schema as the final authority.
 
-## Framework and language
+## Environment settings
 
-| Setting | Type | Default | Allowed values / purpose |
+| Setting | Type | Default / allowed values | Meaning |
 |---|---|---|---|
-| espNative.framework | string | espidf | espidf or esphal. Project creation records the selected framework in workspace settings. |
-| espNative.language | string | en | en, tr, or system. Controls extension-owned interface strings that use the internal localization helper. |
+| `espNative.idfPath` | string | Empty | Root directory of the ESP-IDF checkout. The current IDF manager requires version 6.1.1. |
+| `espNative.pythonPath` | string | Empty | Full path to the base Python executable used to prepare the ESP-IDF virtual environment. Empty means the extension may attempt automatic discovery. |
+| `espNative.toolsPath` | string | Empty | Root directory used for ESP-IDF-managed tools. |
+| `espNative.pythonEnvPath` | string | Empty | Directory containing the dedicated ESP-IDF Python virtual environment. This is a directory, not the interpreter executable. |
+| `espNative.installTools` | boolean | `true` | When enabled, environment setup requests installation of the supported compiler and utility packages for ESP32-S3 and ESP32-C3. |
 
-Command titles are supplied separately through package.nls.json and package.nls.tr.json. VS Code applies those package translations according to its display language.
+`idfPath`, `toolsPath`, and `pythonEnvPath` must be configured for Setup Environment in the recorded implementation. A missing or blank required path produces a configuration error before setup.
 
-## ESP-IDF environment
+## Target and serial settings
+
+| Setting | Type | Default | Constraints / meaning |
+|---|---|---|---|
+| `espNative.target` | string | `esp32s3` | Allowed target values are `esp32s3` and `esp32c3`. |
+| `espNative.port` | string | Empty | Selected serial device, usually a Windows COM name such as `COM4`. |
+| `espNative.baudRate` | number | `115200` | Monitor baud rate; recorded setting schema allows 1200–3,000,000. |
+
+The target and port are stored in workspace configuration when selected from the ESP Native commands. The port name is validated before flash and monitor operations.
+
+## Build-directory setting
 
 | Setting | Type | Default | Meaning |
 |---|---|---|---|
-| espNative.idfPath | string | Empty | Root directory of the ESP-IDF checkout. The current manager requires version 6.1.1. |
-| espNative.pythonPath | string | Empty | Full path to the base Python executable used during provisioning. Empty allows automatic discovery. |
-| espNative.toolsPath | string | Empty | Root directory for ESP-IDF-managed tools. |
-| espNative.pythonEnvPath | string | Empty | Directory of the dedicated ESP-IDF Python virtual environment; not the python.exe file. |
-| espNative.installTools | boolean | true | Allows the ESP-IDF setup workflow to request installation of the required tool packages. |
+| `espNative.buildDirectory` | string | `.esp-native/build` | Build directory relative to the workspace root. The path resolver rejects paths that escape the workspace. |
 
-The current ESP-IDF setup requires idfPath, toolsPath, pythonEnvPath, and the version-specific constraints file under toolsPath. pythonPath may be left empty when discovery works.
+Keep generated build files separate from source code. Do not set this to the project's `main` directory or any directory containing hand-maintained source files.
 
-These settings are for ESP-IDF. ESP-HAL builds use rustup, Cargo, espup, esp-generate, and espflash instead of the ESP-IDF Python environment.
+## Build parallelism settings
 
-## Target and serial
-
-| Setting | Type | Default | Meaning |
+| Setting | Type | Default / allowed values | Meaning |
 |---|---|---|---|
-| espNative.target | string | esp32s3 | Target identifier: esp32s3 or esp32c3. |
-| espNative.port | string | Empty | Selected serial device, usually a Windows COM port. |
-| espNative.baudRate | number | 115200 | Serial monitor baud rate; package schema allows 1200–3000000. |
+| `espNative.buildJobsMode` | string | `automatic`; modes: `automatic`, `manual`, `turbo` | Chooses the parallel build policy. |
+| `espNative.buildJobs` | integer | `4`; range 1–64 | Number of jobs used when Manual mode is selected. |
 
-Target and port selections are saved at workspace scope by their selection commands. The ESP-HAL target used for builds is also recorded in .esp-native/project.json at project creation; the current Select Target command does not rewrite that Rust metadata.
+The build configuration command provides a Quick Pick for Automatic, Manual, and Turbo. Manual mode asks for a whole number from 1 through 64. The existing manual value is not silently rewritten by switching to Turbo.
 
-## Build output and storage
+See [Build configuration](build-configuration.md) for the scheduler model and trade-offs.
 
-| Setting | Type | Default | Meaning |
+## Build-storage setting
+
+| Setting | Type | Default / allowed values | Meaning |
 |---|---|---|---|
-| espNative.buildDirectory | string | .esp-native/build | ESP-IDF build directory relative to the workspace root. |
-| espNative.buildStorageMode | string | ssd | automatic or ssd. Both resolve to normal persistent filesystem storage in the current implementation; no RAM disk is created. |
+| `espNative.buildStorageMode` | string | `ssd`; modes: `automatic`, `ssd` | Selects the build-storage policy. The current project decision is to keep build files on a normal persistent filesystem, preferably an SSD. |
 
-The buildDirectory setting is for the ESP-IDF build tree. Cargo maintains Rust build artifacts in its own target directory. Do not point the ESP-IDF build directory at an authored source directory.
+The RAM-disk design was dropped. Neither setting means that ESP Native creates a RAM drive. The extension does not pin build files in memory or control the Windows standby/file cache. Windows manages its own file cache automatically.
 
-The path resolver checks that the resolved ESP-IDF build directory stays inside the workspace boundary. Do not use parent traversal to escape the workspace.
-
-## Build parallelism
-
-| Setting | Type | Default | Range / values |
-|---|---|---|---|
-| espNative.buildJobsMode | string | automatic | automatic, manual, turbo |
-| espNative.buildJobs | integer | 4 | 1–64; used in Manual mode |
-
-The same job policy is used when calculating parallelism for direct Ninja builds and Cargo release builds. See [Build configuration](build-configuration.md).
+The exact handling of any optional custom SSD directory must be checked against the current `BuildStorageManager` and package schema before documenting or setting an additional field. Do not invent an `ssdDirectory` setting if it is not present in the live schema.
 
 ## Where settings are stored
 
-The target, port, and build-policy commands update settings at VS Code workspace scope. VS Code may store these in .vscode/settings.json or the active workspace file, depending on how the project is opened.
+The extension updates target, serial port, and build mode with `vscode.ConfigurationTarget.Workspace` in the recorded command implementation. Therefore these selections are associated with the open workspace rather than being treated as one universal machine-wide choice.
 
-The project-creation wizard also writes framework and target to the generated project's .vscode/settings.json. It stores framework, target, and runtime in .esp-native/project.json.
+VS Code may store workspace settings in a `.vscode/settings.json` file or in the workspace file, depending on how the workspace is opened. Avoid editing the same setting in multiple scopes unless you understand VS Code setting precedence.
 
-Avoid defining the same setting at multiple scopes unless you understand VS Code setting precedence.
+## Recommended baseline
 
-## Recommended starting configuration
+For a typical ESP32-S3 or ESP32-C3 project:
 
-For ESP-IDF:
 - Set IDF, tools, and Python environment paths explicitly.
-- Keep installTools enabled until the required tool packages are present.
-- Use the correct chip target and current COM port.
-- Keep buildDirectory at .esp-native/build.
-- Start with Automatic parallelism.
+- Use the correct target for the physical chip.
+- Leave `port` empty until the board is connected and selected.
+- Keep the monitor baud rate at the firmware's configured console rate, commonly 115200.
+- Keep `buildDirectory` at `.esp-native/build` unless there is a clear reason to change it.
+- Use Automatic as the conservative starting policy; use Turbo or Manual after observing the project's resource behavior.
+- Keep build files on an SSD-backed normal filesystem.
 
-For ESP-HAL:
-- Install rustup before running the Rust tool setup command.
-- Confirm the generated project target in .esp-native/project.json.
-- Use Rust Doctor before the first build.
-- Select the serial port and match the baud rate to the firmware console.
+## Resetting a setting
 
-## Resetting settings
-
-Use VS Code Settings to reset a value. An explicitly stored empty string can differ from an omitted setting when code reads a setting with a default value. Required directory settings must contain valid paths.
+Use VS Code Settings to clear or reset the field. Be aware that an empty string can be different from an omitted setting: the extension may call `get(key, default)` and receive an explicitly stored empty string rather than the fallback value. For required paths, use a valid directory rather than relying on a fallback that may not be applied to an empty value.

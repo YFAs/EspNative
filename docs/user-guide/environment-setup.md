@@ -1,47 +1,44 @@
-# Framework environment setup
+# Environment setup
 
-ESP Native has separate environment setup paths. Prepare only the toolchain required by the active project.
+ESP Native needs a validated ESP-IDF installation, a compatible Python environment, and the toolchain executables for the selected targets. **Setup Environment** builds and stores the runtime environment state used by subsequent commands.
 
-## ESP-IDF environment
+## Required settings
 
-For ESP-IDF projects, configure:
-- espNative.idfPath: root of the ESP-IDF 6.1.1 checkout;
-- espNative.toolsPath: ESP-IDF-managed tools root;
-- espNative.pythonEnvPath: directory for the dedicated IDF Python environment;
-- espNative.pythonPath: optional base Python executable.
+At minimum, configure:
 
-The current environment manager validates the expected IDF files and reads the version from tools/cmake/version.cmake. It requires version 6.1.1.
+- `espNative.idfPath`: ESP-IDF 6.1.1 source/check-out root.
+- `espNative.toolsPath`: ESP-IDF-managed tools root.
+- `espNative.pythonEnvPath`: directory for the ESP-IDF Python virtual environment.
 
-It also expects a non-empty constraints file at <toolsPath>/espidf.constraints.v6.1.txt. Python provisioning is performed through ESP-IDF's own installer script. If espNative.installTools is enabled, the setup can request the ESP32-S3 and ESP32-C3 compiler packages, CMake, Ninja, ESP-IDF ROM files, and helper tools.
+`espNative.pythonPath` supplies the base Python executable used during provisioning. It may be left empty when the extension can discover a suitable interpreter.
 
-### Run ESP-IDF setup
+`espNative.installTools` controls whether the setup routine asks ESP-IDF's installer to install the target tool packages. If it is false, the tools must already be installed and discoverable beneath `toolsPath`.
 
-1. Open an ESP-IDF project root.
-2. Configure the paths in **ESP Native: Open Settings**.
-3. Check the installTools setting.
-4. Run **ESP Native: Setup ESP-IDF Environment**.
-5. Read progress and the first error in the ESP Native Output channel.
-6. Run **ESP Native: Run Diagnostics**.
+## What setup validates
 
-Do not run setup before every build. Re-run it when the SDK/tool paths change or the managed environment needs repair.
+The IDF manager checks for the expected files in the ESP-IDF checkout, reads the version from `tools/cmake/version.cmake`, and requires version `6.1.1`. It also checks that the version-specific constraints file exists and is not empty.
 
-## Rust ESP-HAL environment
+The Python provisioning operation invokes the ESP-IDF tool installer with the `install-python-env` action and the `core` feature set. The setup environment includes paths such as `IDF_PATH`, `IDF_TOOLS_PATH`, and `IDF_PYTHON_ENV_PATH`, as well as pip configuration used by the installer.
 
-ESP-HAL projects use rustup and Cargo, plus the Espressif Xtensa toolchain for ESP32-S3, the stable RISC-V target for ESP32-C3, esp-generate, and espflash.
+When tool installation is enabled, the current tool list includes `xtensa-esp-elf`, `riscv32-esp-elf`, CMake, Ninja, `esp-rom-elfs`, and `idf-exe` for ESP32-S3 and ESP32-C3.
 
-Install rustup from https://rustup.rs first, then restart VS Code and run **ESP Native: Check / Install Rust Tools**. The command checks which items are missing and asks before installing missing components. If all required tools are detected, it reports readiness without running installation commands.
+## Run setup
 
-The tool setup command does not install rustup itself. See [Rust ESP-HAL workflow](rust-esphal.md).
+1. Open a valid ESP-IDF project workspace.
+2. Open ESP Native settings and verify the three required paths.
+3. Confirm `installTools` matches the state of the tools directory.
+4. Run **ESP Native: Setup Environment**.
+5. Allow the process to finish; it can be cancelled through the VS Code progress notification.
+6. Run **ESP Native: Doctor** to inspect the resulting environment.
 
 ## What setup does not do
 
-Neither setup path:
-- selects the correct physical board automatically;
-- verifies GPIO wiring or external sensor power;
-- chooses flash capacity, PSRAM mode, or partition design for a custom board;
-- validates application runtime behavior;
-- replaces the firmware project's source and configuration.
+Setup does not create or write your firmware application. It does not select the correct board for you, wire the board, choose flash/PSRAM settings, validate your partition table, or prove that your program behaves correctly.
 
-## Logs
+Do not run environment setup on every firmware build. Once the environment is ready, use Build, Flash, and Monitor. Re-run setup after changing the ESP-IDF checkout, moving the tools or Python environment, or changing the intended toolchain installation.
 
-Both setup paths write useful progress and executable output to the ESP Native Output channel. Retain the first failure and the lines immediately before it. Later failures may be consequences of the first missing executable, network, or configuration dependency.
+## Output and logs
+
+The extension writes progress and tool output to the **ESP Native** Output channel. If setup fails, retain the first error message and the preceding setup output; later errors may be consequences of the first failure.
+
+See [Python errors](../troubleshooting/python-errors.md) and [Common errors](../troubleshooting/common-errors.md) for diagnostic steps.

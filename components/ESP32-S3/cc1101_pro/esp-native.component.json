@@ -79,6 +79,21 @@
     {
       "path": "src/cc1101_mac.c",
       "gitBlobSha1": "883d7bf5bda5f75b8c2e10ee74319b67a0c2ccce"
+    },
+    {
+      "path": "README.md",
+      "gitBlobSha1": "835dfec12c4de696ad7a51a0da5e237ced58b638"
     }
-  ]
+  ],
+  "authors": [
+    "YFAs"
+  ],
+  "languages": [
+    "C"
+  ],
+  "documentationLanguages": [
+    "en",
+    "tr"
+  ],
+  "readme": "README.md"
 }

@@ -135,6 +135,13 @@ export class ComponentViewProvider
         const savedVersions = component.history?.length ?? 0;
         const children: ComponentNode[] = [
             {
+                label: vscode.l10n.t("View Component Details"),
+                kind: "action",
+                icon: "info",
+                command: "espNative.viewComponentDetails",
+                arguments: [component.id]
+            },
+            {
                 label: vscode.l10n.t("Add to Application"),
                 kind: "action",
                 icon: "file-code",

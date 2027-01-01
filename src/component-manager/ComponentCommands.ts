@@ -5,9 +5,23 @@ import {
 } from "./ComponentMarketplace";
 import { ComponentProjectIntegration, type ComponentVisibility } from "./ComponentProjectIntegration";
 
+class MarketplaceReadmeProvider implements vscode.TextDocumentContentProvider {
+    private readonly content = new Map<string, string>();
+
+    public set(uri: vscode.Uri, value: string): void {
+        this.content.set(uri.toString(), value);
+    }
+
+    public provideTextDocumentContent(uri: vscode.Uri): string {
+        return this.content.get(uri.toString()) ??
+            "# " + vscode.l10n.t("README is unavailable") + "\n";
+    }
+}
+
 export class ComponentCommands implements vscode.Disposable {
     private readonly disposables: vscode.Disposable[] = [];
     private readonly projectIntegration = new ComponentProjectIntegration();
+    private readonly readmeProvider = new MarketplaceReadmeProvider();
 
     public constructor(
         private readonly marketplace: ComponentMarketplace,
@@ -15,6 +29,13 @@ export class ComponentCommands implements vscode.Disposable {
         private readonly output: vscode.OutputChannel
     ) {
         this.disposables.push(
+            vscode.workspace.registerTextDocumentContentProvider(
+                "esp-native-marketplace",
+                this.readmeProvider
+            ),
+            vscode.commands.registerCommand("espNative.viewComponentDetails", (id: string) =>
+                this.run(() => this.viewComponentDetails(id))
+            ),
             vscode.commands.registerCommand("espNative.browseComponents", () =>
                 this.run(() => this.browse())
             ),
@@ -56,44 +77,53 @@ export class ComponentCommands implements vscode.Disposable {
         );
 
         if (catalog.length === 0) {
-            void vscode.window.showInformationMessage(vscode.l10n.t("No installable components are published."));
+            void vscode.window.showInformationMessage(
+                vscode.l10n.t("No installable components are published.")
+            );
             return;
         }
 
-        const categories = [...new Set(catalog.map(item => item.manifest.category))]
-            .sort((a, b) => a.localeCompare(b));
-        const category = await vscode.window.showQuickPick(
-            [{ label: vscode.l10n.t("All categories"), value: undefined },
-                ...categories.map(value => ({ label: value, value }))],
-            {
-                title: vscode.l10n.t("ESP Native Component Marketplace"),
-                placeHolder: vscode.l10n.t("Filter by category")
-            }
-        );
-        if (!category) {
-            return;
-        }
-
-        const workspace = this.getWorkspace();
+        const workspace = vscode.workspace.workspaceFolders?.[0];
         const installed = workspace
             ? await this.marketplace.getInstalled(workspace.uri.fsPath)
             : [];
         const installedIds = new Set(installed.map(item => item.id));
-        const filtered = catalog.filter(item =>
-            !category.value || item.manifest.category === category.value
-        );
+        const target = vscode.workspace.getConfiguration("espNative")
+            .get<string>("target", "esp32s3");
 
         const selected = await vscode.window.showQuickPick(
-            filtered.map(component => ({
-                label: component.manifest.name + "  " + component.manifest.version,
-                description: component.manifest.category +
-                    (installedIds.has(component.manifest.id) ? " · " + vscode.l10n.t("Installed") : ""),
-                detail: component.manifest.description,
-                component
-            })),
+            catalog.map(component => {
+                const manifest = component.manifest;
+                const isInstalled = installedIds.has(manifest.id);
+                const compatible = manifest.targets.includes(target);
+                const languages = manifest.languages.length > 0
+                    ? manifest.languages.join(", ")
+                    : vscode.l10n.t("Not specified");
+                const description = [
+                    manifest.category,
+                    languages,
+                    compatible
+                        ? vscode.l10n.t("Supports current target")
+                        : vscode.l10n.t("Not compatible with current target"),
+                    isInstalled ? vscode.l10n.t("Installed") : ""
+                ].filter(Boolean).join(" · ");
+
+                return {
+                    label: manifest.name + "  v" + manifest.version,
+                    description,
+                    detail: manifest.description + " · " +
+                        vscode.l10n.t("Developed by: {0}",
+                            manifest.authors.length > 0
+                                ? manifest.authors.join(", ")
+                                : manifest.maintainer),
+                    component
+                };
+            }),
             {
                 title: vscode.l10n.t("ESP Native Component Marketplace"),
-                placeHolder: vscode.l10n.t("Search components by name, category or description"),
+                placeHolder: vscode.l10n.t(
+                    "Search by name, description, category, developer or language"
+                ),
                 matchOnDescription: true,
                 matchOnDetail: true
             }
@@ -104,12 +134,31 @@ export class ComponentCommands implements vscode.Disposable {
         }
     }
 
+    private async viewComponentDetails(id: string): Promise<void> {
+        const catalog = await vscode.window.withProgress(
+            {
+                location: vscode.ProgressLocation.Notification,
+                title: vscode.l10n.t("Loading component details"),
+                cancellable: false
+            },
+            () => this.marketplace.getCatalog()
+        );
+        const component = catalog.find(item => item.manifest.id === id);
+        if (!component) {
+            void vscode.window.showInformationMessage(
+                vscode.l10n.t("This component is no longer present in the current catalog.")
+            );
+            return;
+        }
+        await this.showComponentDetails(component, catalog);
+    }
+
     private async showComponentDetails(
         component: CatalogComponent,
         catalog: CatalogComponent[]
     ): Promise<void> {
         const manifest = component.manifest;
-        const workspace = this.getWorkspace();
+        const workspace = vscode.workspace.workspaceFolders?.[0];
         const installed = workspace
             ? await this.marketplace.getInstalled(workspace.uri.fsPath)
             : [];
@@ -119,6 +168,9 @@ export class ComponentCommands implements vscode.Disposable {
             catalog
         ).find(item => item.installed.id === manifest.id)?.latest;
         const history = installedItem?.history ?? [];
+        const target = vscode.workspace.getConfiguration("espNative")
+            .get<string>("target", "esp32s3");
+        const compatible = manifest.targets.includes(target);
 
         const dependencyText = manifest.dependencies.length > 0
             ? manifest.dependencies.map(item =>
@@ -127,45 +179,103 @@ export class ComponentCommands implements vscode.Disposable {
                     : " (ESP-IDF)")
             ).join(", ")
             : vscode.l10n.t("None");
+        const authors = manifest.authors.length > 0
+            ? manifest.authors.join(", ")
+            : manifest.maintainer;
+        const languages = manifest.languages.length > 0
+            ? manifest.languages.join(", ")
+            : vscode.l10n.t("Not specified");
+        const documentationLanguages = manifest.documentationLanguages.length > 0
+            ? manifest.documentationLanguages.join(", ")
+            : vscode.l10n.t("Not specified");
 
         const details = [
             manifest.description,
             "",
+            vscode.l10n.t("Developed by: {0}", authors),
+            vscode.l10n.t("Maintained by: {0}", manifest.maintainer),
+            vscode.l10n.t("Programming languages: {0}", languages),
+            vscode.l10n.t("README languages: {0}", documentationLanguages),
             vscode.l10n.t("Version: {0}", manifest.version),
             vscode.l10n.t("Category: {0}", manifest.category),
             vscode.l10n.t("Targets: {0}", manifest.targets.join(", ")),
-            vscode.l10n.t("ESP-IDF minimum: {0}", manifest.espIdf.minVersion ?? vscode.l10n.t("Not specified")),
+            vscode.l10n.t("Current target: {0} — {1}", target,
+                compatible
+                    ? vscode.l10n.t("Compatible")
+                    : vscode.l10n.t("Not compatible")),
+            vscode.l10n.t("ESP-IDF minimum: {0}",
+                manifest.espIdf.minVersion ?? vscode.l10n.t("Not specified")),
             vscode.l10n.t("License: {0}", manifest.license),
-            vscode.l10n.t("Maintainer: {0}", manifest.maintainer),
             vscode.l10n.t("Install directory: components/{0}", manifest.installDirectory),
-            vscode.l10n.t("Files: {0}", manifest.files.length),
+            vscode.l10n.t("Package files: {0}", manifest.files.length),
             vscode.l10n.t("Dependencies: {0}", dependencyText),
-            installedItem ? vscode.l10n.t("Installed version: {0}", installedItem.version) : vscode.l10n.t("Not installed"),
-            latest ? vscode.l10n.t("Update available: {0}", latest.manifest.version) : "",
-            history.length > 0 ? vscode.l10n.t("Saved versions: {0}", history.map(item => item.version).join(", ")) : ""
+            manifest.readme
+                ? vscode.l10n.t("README available: {0}", manifest.readme)
+                : vscode.l10n.t("README is not provided"),
+            installedItem
+                ? vscode.l10n.t("Installed version: {0}", installedItem.version)
+                : vscode.l10n.t("Not installed"),
+            latest && compatible
+                ? vscode.l10n.t("Update available: {0}", latest.manifest.version)
+                : "",
+            history.length > 0
+                ? vscode.l10n.t("Saved versions: {0}",
+                    history.map(item => item.version).join(", "))
+                : "",
+            workspace ? "" : vscode.l10n.t(
+                "Open a project workspace before installing or managing components."
+            )
         ].filter(Boolean).join("\n");
 
-        const actions = installedItem
-            ? [
-                vscode.l10n.t("Add to Application"),
-                ...(latest ? [vscode.l10n.t("Update")] : []),
-                ...(history.length > 0 ? [vscode.l10n.t("Rollback")] : []),
-                vscode.l10n.t("Uninstall"),
-                vscode.l10n.t("Close")
-            ]
-            : [vscode.l10n.t("Install"), vscode.l10n.t("Close")];
+        const actions: string[] = [];
+        if (manifest.readme) {
+            actions.push(vscode.l10n.t("Read README.md"));
+        }
+        actions.push(vscode.l10n.t("Open source repository"));
+
+        if (workspace) {
+            if (installedItem) {
+                actions.push(vscode.l10n.t("Add to Application"));
+                if (latest && compatible) actions.push(vscode.l10n.t("Update"));
+                if (history.length > 0) actions.push(vscode.l10n.t("Rollback"));
+                actions.push(vscode.l10n.t("Uninstall"));
+            } else if (compatible) {
+                actions.push(vscode.l10n.t("Install"));
+            }
+        }
+        actions.push(vscode.l10n.t("Close"));
 
         const action = await vscode.window.showInformationMessage(
             details,
-            { modal: true, detail: vscode.l10n.t("Marketplace commit: {0}", component.commit) },
+            {
+                modal: true,
+                detail: vscode.l10n.t("Catalog commit: {0}", component.commit)
+            },
             ...actions
         );
 
         if (!action || action === vscode.l10n.t("Close")) {
             return;
         }
+        if (action === vscode.l10n.t("Read README.md")) {
+            await this.openReadme(component);
+            return;
+        }
+        if (action === vscode.l10n.t("Open source repository")) {
+            const repositoryPath = component.repositoryPath
+                .split("/")
+                .map(segment => encodeURIComponent(segment))
+                .join("/");
+            await vscode.env.openExternal(vscode.Uri.parse(
+                "https://github.com/YFAs/EspNative/tree/" +
+                component.commit + "/components/" + repositoryPath
+            ));
+            return;
+        }
         if (!workspace) {
-            throw new Error(vscode.l10n.t("Open an ESP Native project folder before managing components."));
+            throw new Error(vscode.l10n.t(
+                "Open an ESP Native project folder before managing components."
+            ));
         }
 
         if (action === vscode.l10n.t("Install")) {
@@ -178,6 +288,38 @@ export class ComponentCommands implements vscode.Disposable {
             await this.rollbackComponent(manifest.id);
         } else if (action === vscode.l10n.t("Uninstall")) {
             await this.uninstall(manifest.id);
+        }
+    }
+
+    private async openReadme(component: CatalogComponent): Promise<void> {
+        const content = await vscode.window.withProgress(
+            {
+                location: vscode.ProgressLocation.Notification,
+                title: vscode.l10n.t("Verifying and loading README"),
+                cancellable: false
+            },
+            () => this.marketplace.getReadme(component)
+        );
+
+        if (!content) {
+            void vscode.window.showInformationMessage(
+                vscode.l10n.t("This component does not publish a README.md.")
+            );
+            return;
+        }
+
+        const uri = vscode.Uri.from({
+            scheme: "esp-native-marketplace",
+            path: "/" + component.manifest.id + "/README.md",
+            query: component.commit
+        });
+        this.readmeProvider.set(uri, content);
+
+        const document = await vscode.workspace.openTextDocument(uri);
+        try {
+            await vscode.commands.executeCommand("markdown.showPreview", document.uri);
+        } catch {
+            await vscode.window.showTextDocument(document, { preview: false });
         }
     }
 

@@ -1,43 +1,37 @@
-# ESP Native diagnostics (Doctor)
+# ESP Native Doctor
 
-Doctor selects a diagnostic set according to the active project framework and writes the results to the ESP Native Output channel.
+Doctor runs diagnostic checks against the configured development environment and writes a timestamped report to the **ESP Native** Output channel.
 
-## Run diagnostics
+## Run Doctor
 
 1. Open the Command Palette.
-2. Run **ESP Native: Run Diagnostics**.
-3. Open **View → Output**.
-4. Select **ESP Native**.
-5. Read the report from the first failed check.
+2. Run **ESP Native: Doctor**.
+3. Open **View → Output** in VS Code.
+4. Select the **ESP Native** output channel.
+5. Read the report from the first failed check onward.
 
-## ESP-IDF project checks
+## Report format
 
-For ESP-IDF projects, Doctor validates the prepared Python virtual environment and ESP-IDF Python dependencies, and checks the compiler and build tools discovered through the configured environment. The exact checks may evolve with the implementation.
+The report contains a timestamp and one line per check. Passing checks use `[PASS]`; failed checks use `[FAIL]`. The extension shows an information message when the report is healthy and a warning when required checks fail.
 
-## ESP-HAL project checks
+The precise set of checks is version-dependent. The current environment implementation validates the ESP-IDF installation and its dependent Python/tool locations; recorded successful setups include checks of Python dependencies, Xtensa/RISC-V compilers, CMake, and Ninja.
 
-For ESP-HAL projects, Doctor checks:
-- the compiler for the selected target/toolchain;
-- Cargo;
-- esp-generate;
-- espflash.
+## What a healthy report proves
 
-The ESP32-S3 path uses the Espressif Rust toolchain; the ESP32-C3 path uses stable Rust.
+A healthy report means the checks that Doctor currently implements passed at that moment. It is evidence that the host toolchain is available to the extension.
 
-## Report interpretation
+It does not prove:
 
-Passing checks are marked [PASS]; failures are marked [FAIL]. A healthy report means the checks implemented by the current version passed at that moment.
+- The connected board is the target selected in settings.
+- USB or UART wiring is correct.
+- A flash operation will succeed on every board.
+- Flash and PSRAM configuration matches the physical module.
+- The firmware has no compile-time or runtime bugs.
+- The firmware's partition table fits the physical flash.
+- Wi-Fi, Bluetooth, sensors, or other application functions work.
 
-Doctor does not prove:
-- the board is connected to the selected COM port;
-- the selected chip matches the physical board;
-- firmware source code compiles or behaves correctly;
-- flash and PSRAM settings match the module;
-- external peripherals are wired or powered correctly;
-- every dependency or crate version is compatible with an application.
+## How to use a failed report
 
-## Resolve failures
+Fix the earliest failure first, then run Doctor again. For example, a missing compiler directory may produce follow-on build failures; resolving the compiler path may clear those secondary symptoms.
 
-Fix the earliest failing item, then run diagnostics again. A missing compiler executable can cause several downstream build errors; correcting the underlying tool path is more effective than cleaning the build directory.
-
-Use [ESP-IDF environment setup](environment-setup.md), [Rust ESP-HAL](rust-esphal.md), and the [troubleshooting index](../troubleshooting/common-errors.md).
+Use [Environment setup](environment-setup.md) and the [Troubleshooting](../troubleshooting/common-errors.md) guides to map check failures to settings and files.

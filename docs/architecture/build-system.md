@@ -1,57 +1,43 @@
 # Build-system architecture
 
-ESP Native routes builds to the framework selected by project metadata. ESP-IDF owns its component and CMake configuration; ESP-HAL uses Cargo and the Rust target/toolchain selected during project generation.
+ESP Native orchestrates the ESP-IDF build rather than defining a separate firmware build model. ESP-IDF owns component discovery and configuration; CMake generates the build graph; Ninja executes the graph; the ESP compiler and linker produce firmware artifacts.
 
-## Framework detection
+## Build directory resolution
 
-The ESP-HAL backend is selected when .esp-native/project.json has schemaVersion 1 and framework esphal with a supported target. Projects without that ESP-HAL metadata follow the ESP-IDF build path.
+The command manager reads the configured `espNative.buildDirectory`, whose default is `.esp-native/build`. It resolves the path relative to the active workspace root and passes it to ESP-IDF through the `-B` build-directory option.
 
-## ESP-IDF build directory
+The security validator rejects a resolved path that escapes the workspace root. The build-storage manager in the current architecture resolves a persistent filesystem destination; the accepted direction is normal SSD-backed storage rather than RAM disk.
 
-The command manager reads espNative.buildDirectory, whose default is .esp-native/build, and resolves the path relative to the workspace root. The path validator rejects a resolved directory that escapes the workspace.
+## Build policy
 
-The ESP-IDF environment supplies the executable paths and variables used by IDF commands.
+The build scheduler provides Automatic and Turbo calculation paths. Manual mode bypasses the calculated job count and uses the validated `espNative.buildJobs` setting. The selected number is passed to Ninja as the `-j` value on the direct execution path.
 
-## ESP-IDF build paths
+The scheduler reports logical processors, total memory, an available-memory observation, a reserve, a memory job limit, a selected count, and a reason. These are snapshots and heuristics.
 
-When a generated CMake/Ninja tree contains compatible metadata such as CMakeCache.txt and build.ninja, BuildManager can resolve Ninja from the prepared tool environment and launch it directly:
+## Direct Ninja path
 
-~~~text
-ninja.exe -j <jobs> -C <build-directory> all
-~~~
+Before direct execution, the build manager checks for relevant generated metadata such as `CMakeCache.txt` and `build.ninja`. It reads the CMake cache to inspect build configuration and resolves the Ninja executable from the prepared tools environment. When the cache and build tree are suitable, the extension launches Ninja directly in the configured build directory.
 
-When the direct Ninja tree cannot be used, ESP Native falls back to idf.py build. ESP-IDF remains the authority for project configuration and generated build graph semantics.
+A direct Ninja invocation in the log has this general form:
 
-## ESP-HAL Cargo path
+```text
+<ninja.exe> -j <jobs> -C <build-directory> all
+```
 
-For ESP-HAL projects, RustProjectManager runs:
+The exact executable path and arguments are emitted to the output channel.
 
-~~~text
-cargo build --release --jobs <jobs>
-~~~
+## ESP-IDF fallback
 
-The child environment selects the target-specific Rust toolchain:
-- ESP32-S3 uses RUSTUP_TOOLCHAIN=esp and the Xtensa compiler path.
-- ESP32-C3 uses RUSTUP_TOOLCHAIN=stable and the RISC-V target triple.
+If a compatible direct Ninja build cannot be used, the flow uses ESP-IDF's `idf.py build` operation. This fallback preserves ESP-IDF's configuration path rather than attempting to reconstruct a CMake graph itself.
 
-Cargo metadata is queried to locate the root package and its binary target. The current backend requires exactly one binary target and verifies that the release ELF exists after the build.
+## Build result
 
-Cargo owns the Rust build output directory. The ESP-IDF buildDirectory setting does not relocate Cargo's target directory.
+The build manager records status and timestamps and calculates elapsed time. Its states include idle, building, succeeded, failed, and cancelled. A second build is blocked while one is already active.
 
-## Parallel job scheduling
+## Clean build
 
-AdaptiveBuildScheduler provides Automatic and Turbo estimates. Manual mode uses the validated workspace setting. The resulting job count is passed to direct Ninja builds and Cargo release builds. Scheduler values are heuristics from a system snapshot, not OS-level reservations.
-
-See [Build configuration](../configuration/build-configuration.md).
-
-## Clean operations
-
-The Clean Build command displays confirmation before cleanup:
-- ESP-IDF invokes idf.py fullclean.
-- ESP-HAL invokes cargo clean.
-
-Do not manually delete build internals while a build is running.
+Clean Build delegates to `idf.py fullclean` after a modal confirmation. It is the supported path for removing generated build output; do not delete CMake/Ninja internals manually while a build is running.
 
 ## Performance interpretation
 
-A no-change incremental build, a source-change incremental build, and a clean build are different workloads. Record framework, target, job count, build type, and elapsed time when comparing performance. Avoid comparing unlike runs.
+A no-change incremental build, a source-change incremental build, and a clean build are different workloads. Build logs should always be preserved with the selected job count and the type of build. Scheduler settings are not universal performance guarantees.

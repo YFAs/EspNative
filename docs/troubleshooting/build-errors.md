@@ -1,79 +1,92 @@
 # Build errors
 
-Build errors depend on the active backend. ESP-IDF uses CMake/Ninja and an IDF Python environment; ESP-HAL uses Cargo and a target-specific Rust toolchain.
+Build failures can originate in project structure, CMake configuration, component dependencies, compiler diagnostics, linker configuration, partition sizing, or the generated build cache.
 
-## ESP-IDF: idf.py or Python cannot be found
+## `idf.py` or ESP-IDF command cannot be found
 
-Confirm Setup ESP-IDF Environment completed, espNative.idfPath points to ESP-IDF 6.1.1, and the virtual-environment interpreter exists under:
+Check that Setup Environment completed and that `espNative.idfPath` points to the ESP-IDF 6.1.1 root. The IDF script expected by the command manager is:
 
-~~~text
-<pythonEnvPath>/Scripts/python.exe
-~~~
+```text
+<idfPath>\tools\idf.py
+```
 
-Do not put the base Python executable path in espNative.pythonEnvPath. See [Python errors](python-errors.md).
+The Python executable used to launch it comes from the configured ESP-IDF virtual environment. A wrong `pythonEnvPath` can therefore make an otherwise valid IDF checkout unusable.
 
-## ESP-IDF: CMake cannot find project.cmake
+## CMake cannot find `project.cmake`
 
-Check the project root CMakeLists.txt and IDF environment:
+Check that the root `CMakeLists.txt` uses the ESP-IDF CMake entry point and that the IDF environment was set up successfully:
 
-~~~cmake
+```cmake
 cmake_minimum_required(VERSION 3.16)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(my_project)
-~~~
+```
 
-IDF_PATH must point to the ESP-IDF repository root. Do not hardcode another developer's SDK path.
+The `IDF_PATH` value must resolve to the root of the ESP-IDF checkout. Do not hardcode a path to a different machine's IDF installation into a reusable project file.
 
-## ESP-IDF: source file or header not found
+## A source file is not compiled
 
-Check that every source is registered in the relevant idf_component_register call, that INCLUDE_DIRS contains the required header directory, and that dependencies are declared with REQUIRES or PRIV_REQUIRES as appropriate.
+Check that it is registered in the relevant component's `idf_component_register` call. For example:
 
-A successful editor autocomplete is not proof that CMake's component dependency graph is correct.
+```cmake
+idf_component_register(
+    SRCS "main.c" "sensor_driver.c"
+    INCLUDE_DIRS "." "include"
+    REQUIRES driver
+)
+```
 
-## ESP-IDF: compiler or API error
+The component dependencies must match the APIs used by the component. Do not add every ESP-IDF component indiscriminately; add the actual required dependencies.
 
-Read the first compiler error. Verify the API, header, component name, Kconfig option, and return type against ESP-IDF 6.1.1. Do not mix declarations from another ESP-IDF release.
+## Header file not found
 
-If an AI assistant generated the code, supply the exact error and ask it to verify the relevant 6.1.1 declaration instead of inventing a replacement API.
+Verify:
 
-## ESP-IDF: linker or undefined reference
+- The header exists at the path shown in the project tree.
+- The component declares the relevant include directory.
+- The dependent component is declared with `REQUIRES` or `PRIV_REQUIRES` as appropriate.
+- The header belongs to the selected ESP-IDF version or an installed component.
 
-Check source registration, component dependencies, function definitions, C/C++ linkage, linker script, and memory section placement. Do not copy arbitrary archives into the build directory to silence a missing symbol.
+A successful editor autocomplete is not proof that the CMake component dependency graph is correct.
 
-## ESP-IDF: partition size failure
+## Compiler error
 
-Inspect the partition table, app partition size, firmware image size, flash offsets, and the physical flash capacity of the module. A configuration value cannot add physical flash memory.
+Read the first error in the compilation output. Fix the original type, declaration, API, include, or configuration error before interpreting later diagnostics. Cascading errors can be misleading.
 
-## ESP-IDF: direct Ninja failure
+If an AI assistant generated the code, provide it the exact compiler output and require it to correct the actual ESP-IDF 6.1.1 API usage rather than replacing the framework or inventing missing interfaces.
 
-When direct Ninja is selected, inspect the first failing build action. Check that build.ninja and CMakeCache.txt match the current chip target and ESP-IDF installation.
+## Linker error or undefined reference
 
-If the generated build tree is incompatible, ESP Native may use the idf.py build fallback. Clean only after preserving logs and confirming that stale generated files are the cause.
+Check that the source file is registered in CMake and that its component declares dependencies. Confirm that the function has a compiled definition and that C/C++ linkage is correct when mixing languages. Verify any custom linker script or memory section configuration before changing it.
 
-## ESP-HAL: compiler/linker or target-not-found failure
+Do not resolve an undefined reference by copying arbitrary library files into the build folder.
 
-Confirm that .esp-native/project.json identifies the expected target. The Rust backend selects:
-- ESP32-S3: Espressif esp toolchain and Xtensa target.
-- ESP32-C3: stable toolchain and riscv32imc-unknown-none-elf target.
+## Partition size failure
 
-Run **ESP Native: Run Diagnostics**. For S3, check rustc +esp and xtensa-esp32s3-elf-gcc. For C3, verify the stable target is installed.
+ESP-IDF checks the resulting application size against the app partition. A message reporting that an image is larger than the smallest app partition is a firmware/partition-table sizing issue, not a Ninja scheduling problem.
 
-See [Rust errors](rust-errors.md).
+Review:
 
-## ESP-HAL: no binary Cargo target or multiple binary targets
+- Partition table CSV and partition offsets/sizes.
+- Selected flash capacity.
+- Application image size.
+- Bootloader and partition-table offsets.
+- Whether the correct target configuration was used.
 
-The current backend resolves one root-package binary through cargo metadata. It fails when no binary target exists or when more than one is declared. This is a documented backend limitation, not a missing compiler.
+Do not increase flash size in `sdkconfig` unless the physical module actually has that capacity. A configuration value cannot add physical flash memory.
 
-## ESP-HAL: Cargo build fails but Rust Analyzer is green
+## Direct Ninja fails
 
-The Rust language server and Cargo build are separate checks. Read the first Cargo compiler/linker error, verify the selected target and dependencies, and run Doctor. See [Rust Analyzer troubleshooting](rust-errors.md#rust-analyzer-shows-red-imports-or-unresolved-crates).
+If the log shows direct Ninja execution, inspect the first failing Ninja action. Check that `build.ninja` and `CMakeCache.txt` belong to the currently selected target and ESP-IDF installation.
 
-## Build succeeds but board fails at boot
+If cache metadata is missing or incompatible, the extension's build flow may use the `idf.py build` fallback. If the build tree remains inconsistent, consider Clean Build after preserving any needed logs.
 
-A successful link and flash image do not verify runtime hardware. Inspect serial output for bootloader, partition, PSRAM, reset, panic, or watchdog failures. Confirm the exact board/module revision, flash configuration, PSRAM capability, GPIO mapping, and peripheral wiring.
+## Build succeeds but the board fails at boot
 
-A PSRAM initialization error is a runtime memory/board configuration issue, not a Ninja scheduling problem.
+A successful link and BIN generation do not verify runtime hardware. Use Monitor to inspect ROM and bootloader output. Common runtime configuration issues include incorrect flash settings, partition table, PSRAM mode/pins/speed, GPIO assumptions, and peripheral wiring.
+
+A message such as “PSRAM chip is not connected, or wrong PSRAM line mode” indicates a runtime external-memory initialization problem. Do not treat it as a Ninja or CMake error; verify the exact module and ESP-IDF PSRAM configuration.
 
 ## Clean-build caution
 
-Clean Build invokes idf.py fullclean for ESP-IDF or cargo clean for ESP-HAL. Preserve useful logs and confirm that cleanup is appropriate before proceeding. The first build after cleanup normally takes longer.
+Use **ESP Native: Clean Build** only after preserving relevant logs and confirming that a clean rebuild is appropriate. It invokes `idf.py fullclean`; the first subsequent build will reconfigure and recompile generated outputs.

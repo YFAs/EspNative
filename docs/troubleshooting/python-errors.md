@@ -1,76 +1,74 @@
-# Python and ESP-IDF environment errors
+# Python and environment errors
 
-This page applies to the **ESP-IDF backend only**. ESP-HAL uses Rust, Cargo, espup, and espflash; it does not require the ESP-IDF Python environment. See [Rust errors](rust-errors.md) for ESP-HAL failures.
+ESP Native uses two Python concepts: the base interpreter used when preparing the ESP-IDF environment, and the dedicated Python virtual environment used for routine ESP-IDF operations.
 
 ## Base Python versus virtual environment
 
 | Setting | Expected value |
 |---|---|
-| espNative.pythonPath | Full path to a base python.exe |
-| espNative.pythonEnvPath | Directory containing the ESP-IDF virtual environment |
+| `espNative.pythonPath` | Full path to a base `python.exe` |
+| `espNative.pythonEnvPath` | Directory containing the ESP-IDF virtual environment |
 
-Do not put the python.exe file in pythonEnvPath. On Windows, the managed interpreter is generally:
+Do not put a `python.exe` file into `pythonEnvPath` and do not point `pythonPath` at a `Scripts` folder when the setting expects an executable.
 
-~~~text
-<pythonEnvPath>/Scripts/python.exe
-~~~
+On Windows, the environment interpreter is generally located at:
 
-## Base Python not found
+```text
+<pythonEnvPath>\Scripts\python.exe
+```
 
-If automatic discovery does not find the intended interpreter, set espNative.pythonPath to its full executable path. Test the exact executable:
+## `pythonPath` is empty or interpreter not found
 
-~~~powershell
-& "C:/Path/To/python.exe" --version
-~~~
+If automatic discovery does not locate the desired interpreter, set `espNative.pythonPath` explicitly to the full executable path. Test that exact executable in PowerShell:
 
-A direct path avoids ambiguity about multiple Python installations.
+```powershell
+& "C:\Path\To\python.exe" --version
+```
 
-## Virtual-environment executable missing
+Do not assume `py -0p` is available on every installation. A direct executable path removes ambiguity about which Python is being used.
 
-Confirm espNative.pythonEnvPath points to the environment actually provisioned and that Scripts/python.exe exists. Correct the base interpreter and path before running Setup ESP-IDF Environment again.
+## Virtual environment executable is missing
 
-Do not delete an existing working environment before saving the Doctor report and setup output.
+Check that `espNative.pythonEnvPath` points to the directory that was actually provisioned. Confirm that `Scripts\python.exe` exists. If it does not, run Setup Environment again after correcting the base Python and directory settings.
 
-## ESP-IDF version mismatch
+Do not delete a working virtual environment before capturing the current Doctor report and setup output.
 
-The current manager requires exactly 6.1.1. It reads version metadata from:
+## ESP-IDF version error
 
-~~~text
-<IDF_PATH>/tools/cmake/version.cmake
-~~~
+The current manager requires exactly 6.1.1. It parses the values from:
 
-Point espNative.idfPath to the intended 6.1.1 checkout. Do not edit version.cmake to make another version appear to be 6.1.1.
+```text
+<IDF_PATH>\tools\cmake\version.cmake
+```
+
+If a different version is found, either point `idfPath` to the intended 6.1.1 checkout or deliberately update the extension's version support code, package documentation, dependency constraints, and tests as one coordinated change. Do not edit the version file just to make a different checkout appear to be 6.1.1.
 
 ## Constraints file missing or empty
 
 The environment manager expects:
 
-~~~text
-<toolsPath>/espidf.constraints.v6.1.txt
-~~~
+```text
+<toolsPath>\espidf.constraints.v6.1.txt
+```
 
-Verify the file exists and contains the expected constraints. An empty placeholder does not satisfy the compatibility contract.
+Confirm the file exists and contains the expected constraints for the ESP-IDF 6.1 line. Do not create an empty file to bypass the validation.
 
-## Pip or dependency installation failure
+## Pip / dependency installation failure
 
-Check:
-- network access and proxy configuration;
-- certificate and TLS errors;
-- disk space;
-- the base and virtual-environment Python versions;
-- the first pip error in the ESP Native Output channel.
+Check network access to the approved package endpoints, proxy configuration, certificates, available disk space, and the actual Python installer output. ESP-IDF setup enables constraint checking and installs the core feature set.
 
-The installer uses the ESP-IDF requirements/constraints workflow. Do not randomly upgrade or downgrade packages inside the managed environment.
+If a package fails to install, retain the first pip error and Python version. Do not randomly upgrade/downgrade dependencies inside the managed environment; the constraints file is part of the compatibility contract.
 
-## Different Python used by PowerShell and ESP Native
+## Wrong Python environment selected
 
-Check the actual executable configured in VS Code settings and the interpreter under pythonEnvPath. Shell aliases, PATH order, and the VS Code Extension Host environment can differ from a manually opened terminal.
+Run Doctor and inspect the executable paths it reports. If PowerShell and ESP Native use different Python executables, this can explain why a manual import test succeeds while the extension's operation fails.
 
-## Recovery sequence
+## Recommended recovery sequence
 
-1. Verify idfPath, toolsPath, pythonPath, and pythonEnvPath individually.
-2. Confirm ESP-IDF version 6.1.1.
-3. Confirm the constraints file exists and is non-empty.
-4. Run Setup ESP-IDF Environment.
-5. Run **ESP Native: Run Diagnostics**.
-6. Retry the build only after the required checks pass.
+1. Open ESP Native settings.
+2. Verify `idfPath`, `toolsPath`, `pythonPath`, and `pythonEnvPath` independently.
+3. Verify that the IDF version is 6.1.1.
+4. Verify the constraints file exists and is non-empty.
+5. Run Setup Environment.
+6. Run Doctor.
+7. Only then retry Build.

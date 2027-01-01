@@ -29,6 +29,10 @@ export interface ComponentManifest {
     description: string;
     category: string;
     maintainer: string;
+    authors: string[];
+    languages: string[];
+    documentationLanguages: string[];
+    readme?: string;
     license: string;
     targets: string[];
     espIdf: { minVersion?: string; maxVersion?: string };
@@ -142,6 +146,31 @@ public async getCatalog(): Promise<CatalogComponent[]> {
     );
 }
 
+
+    public async getReadme(component: CatalogComponent): Promise<string | undefined> {
+        const readmePath = component.manifest.readme;
+        if (!readmePath) return undefined;
+
+        const file = component.manifest.files.find(item => item.path === readmePath);
+        if (!file) {
+            throw new Error("README is not included in the verified package file list.");
+        }
+
+        const bytes = await this.requestBuffer(
+            RAW_ROOT + "/" + REPOSITORY + "/" + component.commit + "/" +
+            this.urlPath("components/" + component.repositoryPath + "/" + readmePath)
+        );
+
+        if (bytes.length > 2 * 1024 * 1024) {
+            throw new Error("Component README exceeds the 2 MB preview limit.");
+        }
+
+        if (this.gitBlobSha1(bytes).toLowerCase() !== file.gitBlobSha1.toLowerCase()) {
+            throw new Error("README integrity verification failed for " + component.manifest.id + ".");
+        }
+
+        return bytes.toString("utf8").replace(/^\uFEFF/, "");
+    }
 
     public async getInstalled(workspaceRoot: string): Promise<InstalledComponent[]> {
         const lock = await this.readLock(workspaceRoot);
@@ -990,6 +1019,31 @@ public async getCatalog(): Promise<CatalogComponent[]> {
             return value;
         };
 
+        const maintainer = typeof item.maintainer === "string" && item.maintainer.trim()
+            ? item.maintainer.trim()
+            : "Unknown";
+        const authors = item.authors === undefined
+            ? [maintainer]
+            : stringArray(item.authors, "authors");
+        const languages = item.languages === undefined
+            ? []
+            : stringArray(item.languages, "languages");
+        const documentationLanguages = item.documentationLanguages === undefined
+            ? []
+            : stringArray(item.documentationLanguages, "documentationLanguages");
+        const readmeValue = item.readme === undefined
+            ? files.find(file => /^README\.md$/i.test(file.path))?.path
+            : item.readme;
+        if (readmeValue !== undefined && typeof readmeValue !== "string") {
+            throw new Error(entry.id + ": invalid README path.");
+        }
+        const readme = typeof readmeValue === "string"
+            ? this.validateRelativeFile(readmeValue)
+            : undefined;
+        if (readme && (!/\.md$/i.test(readme) || !files.some(file => file.path === readme))) {
+            throw new Error(entry.id + ": README must be a Markdown file included in the package file list.");
+        }
+
         const dependencies = Array.isArray(item.dependencies)
             ? item.dependencies.map((value: unknown) => {
                 const dep = this.asRecord(value);
@@ -1021,7 +1075,11 @@ public async getCatalog(): Promise<CatalogComponent[]> {
             version: item.version,
             description: item.description,
             category: typeof item.category === "string" ? item.category : "other",
-            maintainer: typeof item.maintainer === "string" ? item.maintainer : "Unknown",
+            maintainer,
+            authors,
+            languages,
+            documentationLanguages,
+            readme,
             license: typeof item.license === "string" ? item.license : "Unknown",
             targets: stringArray(item.targets, "targets"),
             espIdf: (item.espIdf ?? {}) as ComponentManifest["espIdf"],

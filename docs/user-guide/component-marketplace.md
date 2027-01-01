@@ -6,9 +6,38 @@ The Marketplace currently manages **ESP-IDF components**. It does not install or
 
 ## Browse and search
 
-Open the Components view in the ESP Native Activity Bar container and choose **Browse Components**. The extension retrieves the published registry from the ESP Native repository. Select a category and then search by component name, category, or description.
+Open the Components view in the ESP Native Activity Bar container and choose **Browse Components**. The extension retrieves the published registry from the ESP Native repository and presents one searchable list. The separate category-selection step is intentionally removed so users can start typing immediately.
 
-The detail view can include version, category, supported targets, minimum ESP-IDF version, license, maintainer, install directory, package file count, dependencies, and installation state. The registry is the authority for available packages; entries can change as the catalog is maintained.
+Search matches component name, description, category, developer/author, and programming language. Each result shows its category, version, source language, current-target compatibility, and installed state. Components that do not support the active target remain visible for discovery, but the Install action is not offered for them.
+
+You can open the Marketplace without a firmware workspace to inspect package details and read its documentation. A workspace is required before installing, updating, rolling back, adding to the application, or uninstalling a package.
+
+## Developer, language, and README information
+
+A component detail view displays:
+- **Developed by:** the author list published in its manifest.
+- **Maintained by:** the maintainer responsible for package updates.
+- **Programming languages:** the languages used by the component source.
+- **README languages:** the languages used by the package documentation.
+- Version, category, targets, minimum ESP-IDF version, license, install directory, file count, dependencies, current installation state, and available updates.
+
+The manifest supports these optional metadata fields:
+
+~~~json
+{
+  "authors": ["Example Maintainer"],
+  "maintainer": "Example Maintainer",
+  "languages": ["C"],
+  "documentationLanguages": ["en", "tr"],
+  "readme": "README.md"
+}
+~~~
+
+The README path must be a Markdown file included in the manifest file list. Older manifests remain valid: when authors are absent, the maintainer is used as the displayed developer; omitted language fields are displayed as unspecified; and a README action is shown only when a README is published.
+
+Choose **Read README.md** in the component details to open the document with VS Code's Markdown preview. ESP Native downloads it from the catalog's pinned commit, verifies its Git blob SHA-1 against the manifest, and applies a 2 MB preview limit. A README that is missing from the verified package file list or fails integrity verification is not displayed.
+
+Choose **Open source repository** to open the exact component directory at the catalog commit in GitHub. This makes it possible to inspect the implementation and repository history before installing.
 
 ## Install and dependencies
 
