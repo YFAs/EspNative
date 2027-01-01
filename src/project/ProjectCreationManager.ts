@@ -256,6 +256,25 @@ export class ProjectCreationManager implements vscode.Disposable {
         settings["espNative.framework"] = selection.framework;
         settings["espNative.target"] = selection.target;
 
+        if (selection.framework === "esphal") {
+            const target = selection.target === "esp32s3"
+                ? "xtensa-esp32s3-none-elf"
+                : "riscv32imc-unknown-none-elf";
+            const toolchain = selection.target === "esp32s3" ? "esp" : "stable";
+            settings["rust-analyzer.cargo.target"] = target;
+            settings["rust-analyzer.cargo.targetDir"] =
+                settings["rust-analyzer.cargo.targetDir"] || "target/rust-analyzer";
+
+            const currentExtraEnv = settings["rust-analyzer.cargo.extraEnv"];
+            const extraEnv = currentExtraEnv &&
+                typeof currentExtraEnv === "object" &&
+                !Array.isArray(currentExtraEnv)
+                ? { ...(currentExtraEnv as Record<string, unknown>) }
+                : {};
+            extraEnv["RUSTUP_TOOLCHAIN"] = toolchain;
+            settings["rust-analyzer.cargo.extraEnv"] = extraEnv;
+        }
+
         await writeFile(
             settingsPath,
             JSON.stringify(settings, null, 2) + "\n",
