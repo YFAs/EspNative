@@ -163,8 +163,8 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         if (!Array.isArray(manifest.tools)) {
             throw new Error("Official Espressif tools.json has an invalid schema.");
         }
-        const definition = manifest.tools.find(item => item.name === toolName);
-        const version = definition?.versions?.find(item => item.name === versionName);
+        const definition = manifest.tools.find((item: ToolDefinition) => item.name === toolName);
+        const version = definition?.versions?.find((item: ToolVersion) => item.name === versionName);
         const platformData = version?.[platform];
         if (typeof platformData !== "object" || platformData === null) {
             throw new Error(
