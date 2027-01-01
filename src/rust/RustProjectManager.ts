@@ -164,7 +164,7 @@ export class RustProjectManager implements vscode.Disposable {
             command: process.platform === "win32" ? "cargo.exe" : "cargo",
             args: ["build", "--release", "--jobs", String(jobs)],
             cwd: root,
-            env: process.env,
+            env: this.rustEnvironment(metadata.target),
             cancellationToken: token,
             maxOutputCharacters: 1_000_000,
             onOutput: (_stream, data) => this.output.append(data)
@@ -203,7 +203,7 @@ export class RustProjectManager implements vscode.Disposable {
             command: process.platform === "win32" ? "espflash.exe" : "espflash",
             args: ["flash", "--port", port, "--baud", String(baudRate), elf],
             cwd: root,
-            env: process.env,
+            env: this.rustEnvironment(metadata.target),
             maxOutputCharacters: 1_000_000,
             onOutput: (_stream, data) => this.output.append(data)
         });
@@ -293,7 +293,7 @@ export class RustProjectManager implements vscode.Disposable {
                     command: item.command,
                     args: item.args,
                     cwd: root,
-                    env: process.env,
+                    env: this.rustEnvironment(metadata.target),
                     maxOutputCharacters: 20_000
                 });
                 const detail = (result.stdout || result.stderr).trim();
