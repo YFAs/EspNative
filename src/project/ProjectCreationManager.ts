@@ -86,7 +86,7 @@ export class ProjectCreationManager implements vscode.Disposable {
             vscode.l10n.t("Open Project")
         );
 
-        if (open === "Open Project") {
+        if (open === vscode.l10n.t("Open Project")) {
             await vscode.commands.executeCommand(
                 "vscode.openFolder",
                 vscode.Uri.file(destination),
