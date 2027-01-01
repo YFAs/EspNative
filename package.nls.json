@@ -1,8 +1,9 @@
 {
   "espNative.activitybar.title": "ESP Native",
   "espNative.view.sidebar": "ESP Native",
-  "espNative.view.components": "Components",
+  "espNative.view.components": "Marketplace",
   "espNative.configuration.title": "ESP Native",
+  "espNative.command.openMarketplace": "ESP Native: Open Marketplace",
   "espNative.command.createProject": "ESP Native: Create Project",
   "espNative.command.setupEnvironment": "ESP Native: Setup ESP-IDF Environment",
   "espNative.command.setupRustEnvironment": "ESP Native: Check / Install Rust Tools",
