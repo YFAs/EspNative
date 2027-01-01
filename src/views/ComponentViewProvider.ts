@@ -168,20 +168,20 @@ export class ComponentViewProvider
 
         return [
             {
-                label: vscode.l10n.t("Marketplace"),
+                label: t("Browse & Manage"),
                 kind: "section",
                 icon: "cloud",
                 expanded: true,
                 children: marketplaceActions
             },
             {
-                label: t("Installed Environment Versions ({0})").replace("{0}", String(environmentItems.length)),
+                label: t("Installed Environment Versions ({0})", environmentItems.length),
                 kind: "section",
                 icon: "server",
                 children: environmentNodes
             },
             {
-                label: vscode.l10n.t("Installed Components ({0})", installed.length),
+                label: t("Installed Components ({0})", installed.length),
                 kind: "section",
                 icon: "package",
                 children: installedNodes
