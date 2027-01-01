@@ -12,6 +12,7 @@ import { BuildManager } from "../build/BuildManager";
 import { AdaptiveBuildScheduler } from "../build/AdaptiveBuildScheduler";
 import { BuildStorageManager } from "../build/storage/BuildStorageManager";
 import type { BuildStorageMode } from "../build/storage/StorageTypes";
+import { RustProjectManager } from "../rust/RustProjectManager";
 
 type BuildJobsMode = "automatic" | "manual" | "turbo";
 
@@ -28,6 +29,7 @@ export class CommandManager implements vscode.Disposable {
     private readonly buildManager: BuildManager;
     private readonly buildScheduler = new AdaptiveBuildScheduler();
     private readonly buildStorage = new BuildStorageManager();
+    private readonly rustProjects: RustProjectManager;
 
     public constructor(
         runner: ProcessRunner,
@@ -41,6 +43,7 @@ export class CommandManager implements vscode.Disposable {
         this.environment = environment;
         this.serial = serial;
         this.status = status;
+        this.rustProjects = new RustProjectManager(runner, output);
 
         this.buildManager = new BuildManager(
             (token?: vscode.CancellationToken) =>
@@ -434,8 +437,20 @@ private getBuildJobs(): {
     private async runBuild(
         token?: vscode.CancellationToken
     ): Promise<void> {
-        const state = this.getReadyEnvironment();
         const root = this.workspaceRoot();
+
+        if (await this.rustProjects.isEspHalProject(root)) {
+            const { jobs } = this.getBuildJobs();
+            this.status.setActivity("Building Rust");
+            try {
+                await this.rustProjects.build(root, jobs, token);
+            } finally {
+                this.status.setActivity("Idle");
+            }
+            return;
+        }
+
+        const state = this.getReadyEnvironment();
 
         const target = SecurityValidator.validateTarget(
             this.config().get<string>("target", "esp32s3")
@@ -693,7 +708,7 @@ private getBuildJobs(): {
         ).toFixed(2);
 
         void vscode.window.showInformationMessage(
-            `ESP-IDF build completed in ${duration} seconds.`
+            `ESP Native build completed in ${duration} seconds.`
         );
     }
 
@@ -711,6 +726,17 @@ private getBuildJobs(): {
 
         SecurityValidator.validateSerialPort(port);
 
+        const root = this.workspaceRoot();
+        const baudRate = this.config().get<number>("baudRate", 115200);
+
+        if (await this.rustProjects.isEspHalProject(root)) {
+            await this.rustProjects.flash(root, port, baudRate);
+            void vscode.window.showInformationMessage(
+                "ESP-HAL firmware flashed successfully."
+            );
+            return;
+        }
+
         await this.serial.prepareForFlash();
 
         await this.runIdf(
@@ -719,7 +745,7 @@ private getBuildJobs(): {
         );
 
         void vscode.window.showInformationMessage(
-            "ESP32 flash completed."
+            "ESP-IDF firmware flashed successfully."
         );
     }
 
@@ -728,7 +754,6 @@ private getBuildJobs(): {
     // ---------------------------------------------------------
 
     private async monitor(): Promise<void> {
-        const state = this.getReadyEnvironment();
         const root = this.workspaceRoot();
 
         const port = this.serial.getSelectedPort() ||
@@ -744,6 +769,13 @@ private getBuildJobs(): {
             "baudRate",
             115200
         );
+
+        if (await this.rustProjects.isEspHalProject(root)) {
+            await this.rustProjects.monitor(root, port, baudRate);
+            return;
+        }
+
+        const state = this.getReadyEnvironment();
 
         await this.serial.startMonitor({
             idfPath: state.idf!.path,
@@ -783,13 +815,19 @@ private getBuildJobs(): {
             return;
         }
 
-        await this.runIdf(
-            ["fullclean"],
-            "Cleaning"
-        );
+        const root = this.workspaceRoot();
+
+        if (await this.rustProjects.isEspHalProject(root)) {
+            await this.rustProjects.clean(root);
+        } else {
+            await this.runIdf(
+                ["fullclean"],
+                "Cleaning"
+            );
+        }
 
         void vscode.window.showInformationMessage(
-            "Build directory cleaned."
+            "Build artifacts cleaned."
         );
     }
 
@@ -827,6 +865,8 @@ private getBuildJobs(): {
     // ---------------------------------------------------------
 
     public dispose(): void {
+        this.rustProjects.dispose();
+
         for (const item of this.disposables) {
             item.dispose();
         }
