@@ -1,7 +1,7 @@
 {
   "name": "esp-native",
   "displayName": "ESP Native",
-  "description": "Native, security-conscious ESP-IDF workflow for ESP32-S3 and ESP32-C3.",
+  "description": "Native ESP-IDF and Rust ESP-HAL workflow for ESP32-S3 and ESP32-C3.",
   "version": "0.1.0",
   "publisher": "local",
   "license": "MIT",
@@ -44,6 +44,10 @@
       ]
     },
     "commands": [
+      {
+        "command": "espNative.createProject",
+        "title": "ESP Native: Create Project"
+      },
       {
         "command": "espNative.setupEnvironment",
         "title": "ESP Native: Setup Environment"
