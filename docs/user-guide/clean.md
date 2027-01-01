@@ -1,21 +1,31 @@
 # Clean Build
 
-Clean Build removes generated build output for the current workspace by invoking the ESP-IDF `fullclean` action.
+Clean Build removes generated build output for the active project. Before cleanup, the extension displays a confirmation prompt. Cancelling the prompt leaves the build output untouched.
 
-## Confirmation is required
+## ESP-IDF cleanup
 
-The command displays a modal warning asking whether to remove generated build files. It proceeds only when the user chooses **Clean Build**. Closing or cancelling the prompt leaves the build untouched.
+For ESP-IDF projects, the extension invokes the ESP-IDF fullclean action through idf.py. This removes generated build output and may remove ESP-IDF-managed generated/download state according to the selected ESP-IDF version's fullclean behavior.
 
-## What is cleaned
+## ESP-HAL cleanup
 
-The operation delegates cleanup to the ESP-IDF version in use. It removes generated build artifacts and may also remove ESP-IDF-managed generated content such as managed-component build/download state, depending on ESP-IDF's `fullclean` behavior.
+For ESP-HAL projects, the extension invokes:
 
-It is not intended to delete application source files, project CMake files, or user-authored headers. Nevertheless, maintain backups of any content placed inside generated directories and do not store source files inside the build directory.
+~~~powershell
+cargo clean
+~~~
 
-## When to use it
+Cargo removes generated build artifacts from its target directory. It does not intentionally remove Rust source files, Cargo.toml, Cargo.lock, or the ESP Native project metadata.
 
-Use Clean Build when the build cache is inconsistent, after a significant target/configuration change, or when normal incremental configuration cannot recover. Do not use it as the first response to every compiler error; first inspect and correct the actual error.
+## When to use Clean Build
+
+Use cleanup when:
+- the build cache is inconsistent;
+- the chip target or a major build configuration has changed;
+- generated output belongs to a different toolchain/configuration;
+- a focused diagnosis indicates that stale generated files are involved.
+
+Do not use Clean Build as the first response to every compiler error. First inspect the actual error, project dependencies, API usage, and selected toolchain.
 
 ## After cleaning
 
-Run Build again. CMake configuration and compilation will be regenerated. The first build after cleaning is expected to take longer than an unchanged incremental build.
+Run **ESP Native: Build Firmware** again. A clean build performs more configuration and compilation work than an unchanged incremental build, so it normally takes longer.

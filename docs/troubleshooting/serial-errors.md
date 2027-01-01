@@ -1,63 +1,57 @@
-# Serial-port and monitor errors
+# Serial-port, flash, and monitor errors
 
-Flash and Monitor require the selected serial port to exist and be accessible. Most serial failures are caused by port selection, driver, cable, exclusive access, baud rate, or board-level configuration.
+ESP Native shares serial-port selection between ESP-IDF and ESP-HAL. The flashing and monitor executables differ: ESP-IDF uses idf.py and its monitor; ESP-HAL uses espflash.
 
 ## No serial port is listed
 
-- Connect the board with a USB data cable, not a charge-only cable.
-- Check Device Manager for a COM port or an unrecognized device.
-- Install the required USB/UART driver for the board.
-- Try a different USB port and cable.
-- Confirm that the board exposes the USB/UART interface through the connector in use.
-- Run Select Serial Port again.
+- Use a USB data cable, not a charge-only cable.
+- Check Windows Device Manager for a COM port or unknown device.
+- Install the correct USB/UART or native USB driver for the board.
+- Try another USB port and cable.
+- Confirm that the connector exposes the expected serial interface.
+- Run **ESP Native: Select Serial Port** again.
 
-The port may be reassigned after reconnecting. Select the currently listed port rather than relying on a previously used COM number.
+## No port selected or stale COM number
 
-## Flash says no port is selected
+Run Select Serial Port and choose the currently connected board. The value espNative.port is saved at workspace scope, but Windows may change the COM number after reconnecting.
 
-Run **ESP Native: Select Serial Port** and choose the board's current port. Confirm that `espNative.port` is not blank or stale.
+## Access denied or port busy
 
-## Access denied / port busy
+Close:
+- other serial monitors;
+- other VS Code monitor terminals;
+- terminal programs;
+- Arduino IDE or vendor tools;
+- separate flash utilities.
 
-Close all applications that may have opened the device:
+Only one process may be able to own the serial interface at a time.
 
-- Other serial monitors.
-- Arduino IDE or other board tools.
-- Terminal programs.
-- A second VS Code monitor session.
-- Separate flashing utilities.
+## ESP-IDF flash cannot connect
 
-Disconnect and reconnect the board if the port remains locked. Then select the port again.
+Confirm the selected port, board power, USB driver, cable, and the board-specific boot/download-mode procedure. Check the first error from idf.py output.
 
-## Flash starts but cannot connect to the chip
+## ESP-HAL espflash cannot connect
 
-Check the USB cable, port, board power, boot mode, reset/boot button procedure required by the board, and whether another process owns the interface. Follow the board manufacturer's instructions for entering download mode.
+Confirm espflash is installed and available to the extension, then check the port and board-specific download-mode procedure. ESP-HAL flashes the Cargo ELF using espflash; it does not use idf.py flash.
 
-Do not repeatedly change flash frequency, voltage, or mode without confirming the hardware specification.
+For an active ESP-HAL monitor, ESP Native asks whether it may stop its own monitor terminal before flashing. If a third-party process still owns the port, close that application manually.
 
-## Monitor opens but characters are garbled
+## Monitor output is garbled
 
-Check `espNative.baudRate` and ensure it matches the application's console baud rate. The default is `115200`. Also verify the firmware console UART/USB configuration.
+Verify espNative.baudRate matches the firmware console rate. The default is 115200. Also verify the selected UART/USB console routing.
 
-## Monitor opens but no output appears
+Some boot ROM output may use a different baud rate from the application log. This does not necessarily indicate a failed monitor.
 
-Check that:
+## Monitor starts but no output appears
 
-- The selected port belongs to the intended board.
-- The board has power.
-- The firmware was flashed successfully.
-- The serial console is routed to the interface being monitored.
-- The monitor baud rate matches the firmware.
-- The application actually emits startup logs.
-
-Some devices print boot-ROM output at a rate different from the application console. Inspect the board and ESP-IDF configuration before concluding that the monitor is not receiving data.
+Check board power, selected port, firmware flash result, console routing, reset state, and whether the firmware emits startup logs. Confirm that the selected port belongs to the intended physical board.
 
 ## Reboot loop or PSRAM initialization error
 
-A monitor that shows repeated boot output is reporting what the chip is doing. It is not necessarily causing the reboot.
-
-For external RAM initialization errors, verify the exact ESP32-S3 module/board variant, whether PSRAM is physically fitted, the supported PSRAM type and line mode, chip-select and clock pin configuration if configurable, and supported frequency. Do not copy a PSRAM configuration from another board.
+Repeated boot output reports device behavior. Verify the exact module, actual PSRAM presence/type, supported bus mode and speed, flash configuration, and board-specific pins. Do not copy settings from a different board revision.
 
 ## Monitor does not stop
 
-Close the monitor terminal/session. If the process remains, check Task Manager for a still-running ESP-IDF/Python monitor process, close the stale session, and restart VS Code if needed. Capture the process and terminal behavior before changing the process-management code.
+Close the monitor terminal/session. The ESP-HAL monitor runs in an external VS Code terminal; the ESP-IDF monitor uses the managed ESP-IDF monitor path. If a process remains, inspect Task Manager and retain its name/output before terminating it manually.
+
+Restart VS Code only after recording the first relevant error and confirming that no needed monitor output will be lost.

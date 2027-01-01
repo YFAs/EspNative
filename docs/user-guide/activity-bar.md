@@ -1,36 +1,47 @@
 # ESP Native Activity Bar
 
-ESP Native contributes a native view container to the VS Code Activity Bar. The view is implemented with the VS Code TreeView API, not a custom HTML Webview.
+ESP Native contributes a native VS Code Activity Bar container with three TreeViews: the main ESP Native workflow, Workspace, and Components. The views use the VS Code TreeView API rather than a custom HTML Webview.
 
-## Open the view
+## Main ESP Native view
 
-Select the ESP Native icon in the Activity Bar. The view container ID is `espNative` and its tree view ID is `espNative.sidebar`.
+The main view groups common actions and context into sections:
 
-The sidebar is intended to expose the extension's current environment and device context and to provide a central place to access the workflow. The exact tree labels and node grouping can evolve with the implementation; the registered Command Palette commands remain the authoritative command list.
+- **Quick Actions:** Build and Build, Flash & Monitor.
+- **Project:** workspace name, framework, target, project creation, and target selection.
+- **Device:** selected serial port, port selection, flash, and monitor.
+- **Environment:** the relevant setup action for the current framework and diagnostics.
+- **Advanced:** clean, build configuration, and settings.
 
-## Refresh
+The framework setting determines which environment action is shown: ESP-IDF setup for ESP-IDF projects, or Rust tool checks for ESP-HAL projects.
 
-Use the refresh action in the view title or run **ESP Native: Refresh View**. Refresh requests the TreeView provider to rebuild its presentation from the current environment and serial state. It does not reinstall tools, rerun Doctor, or rebuild firmware.
+## Workspace view
 
-## Open extension settings
+The Workspace view displays the current folder tree. Folders expand; selecting a file opens it in the VS Code editor. A small set of heavy or internal directories is hidden from this view. See [Workspace file explorer](workspace-view.md).
 
-Run **ESP Native: Open Settings** to open VS Code Settings filtered to the ESP Native extension. This is the preferred place to update paths, target defaults, serial settings, and build behavior.
+## Components view
 
-## Activity Bar versus Command Palette
+The Components view provides Marketplace browsing and an installed-components list. It is intended for ESP-IDF components and reads installed package data from the current workspace lock file. See [Component Marketplace](component-marketplace.md).
 
-The Activity Bar is the visual entry point. The Command Palette is the reliable way to discover and execute all registered commands by name. Press `Ctrl+Shift+P`, type `ESP Native:`, and choose the operation.
+## Refresh actions
 
-## Status information
+- **ESP Native: Refresh View** refreshes the main workflow tree.
+- **ESP Native: Refresh Workspace Files** refreshes the Workspace file tree.
+- **ESP Native: Refresh Components** refreshes the Components tree.
 
-The extension contains a status manager for environment readiness, selected target, selected serial port, and the current activity. The exact status-bar presentation is an implementation detail and may change. A status indicator should be treated as a summary, not a substitute for the full Output log.
+Refreshing a view only updates the displayed tree. It does not reinstall tools, rerun diagnostics, compile firmware, or repair project files.
 
-## Troubleshooting the view
+## Open settings and commands
 
-If the view is missing:
+Run **ESP Native: Open Settings** to open the extension's contributed settings. Use the Command Palette to find every registered action by typing ESP Native.
 
-1. Confirm that the extension is enabled.
-2. Run **Developer: Reload Window** from the Command Palette.
-3. Search the Command Palette for `ESP Native: Refresh View`.
-4. Open the **ESP Native** Output channel and check activation errors.
+The English command titles are defined in package.nls.json, and Turkish command titles are supplied by package.nls.tr.json. The ESP Native language setting controls extension-owned UI text that uses the internal localization helper; VS Code's package localization controls contributed titles.
 
-Refreshing the view cannot repair a failed environment setup or a missing extension activation.
+## Troubleshooting the views
+
+If a view is missing:
+1. Confirm that ESP Native is enabled.
+2. Run **Developer: Reload Window**.
+3. Search the Command Palette for the relevant refresh command.
+4. Inspect the ESP Native Output channel and Extension Host log for activation errors.
+
+A successful view refresh does not indicate that the selected toolchain or connected board is healthy.
