@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { t } from "../i18n";
 import {
     ComponentMarketplace,
     type InstalledComponent
@@ -22,10 +23,15 @@ export class ComponentViewProvider
         new vscode.EventEmitter<ComponentNode | undefined | void>();
 
     public readonly onDidChangeTreeData = this.emitter.event;
+    private readonly configListener: vscode.Disposable;
 
     public constructor(
         private readonly marketplace: ComponentMarketplace
-    ) {}
+    ) {
+        this.configListener = vscode.workspace.onDidChangeConfiguration(event => {
+            if (event.affectsConfiguration("espNative.language")) this.refresh();
+        });
+    }
 
     public refresh(): void {
         this.emitter.fire();
@@ -75,7 +81,7 @@ export class ComponentViewProvider
 
         const marketplaceActions: ComponentNode[] = [
             {
-                label: vscode.l10n.t("Browse Components"),
+                label: t("Browse Components"),
                 kind: "action",
                 icon: "search",
                 command: "espNative.browseComponents"
@@ -173,6 +179,7 @@ export class ComponentViewProvider
     }
 
     public dispose(): void {
+        this.configListener.dispose();
         this.emitter.dispose();
     }
 }
