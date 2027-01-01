@@ -726,22 +726,25 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
             }
         }
 
-        if (toolsPath && idfPath) {
-            const manifest = JSON.parse(await readFile(path.join(idfPath, "tools", "tools.json"), "utf8")) as ToolManifest;
-            if (Array.isArray(manifest.tools)) {
-                for (const tool of manifest.tools) {
-                    const toolRoot = path.join(toolsPath, "tools", tool.name);
-                    const versions = await readdir(toolRoot, { withFileTypes: true }).catch(() => []);
-                    for (const entry of versions) {
-                        if (!entry.isDirectory()) continue;
-                        items.push({
-                            category: "ESP-IDF Tool",
-                            name: tool.name,
-                            version: entry.name,
-                            path: path.join(toolRoot, entry.name),
-                            active: selectedTools[tool.name] === entry.name
-                        });
-                    }
+        if (toolsPath) {
+            // Enumerate the actual tool storage, not only the currently active
+            // SDK's tools.json. This preserves visibility of older tool names
+            // and versions that were installed for another SDK release.
+            const managedToolsRoot = path.join(toolsPath, "tools");
+            const toolDirectories = await readdir(managedToolsRoot, { withFileTypes: true }).catch(() => []);
+            for (const toolDirectory of toolDirectories) {
+                if (!toolDirectory.isDirectory()) continue;
+                const toolRoot = path.join(managedToolsRoot, toolDirectory.name);
+                const versions = await readdir(toolRoot, { withFileTypes: true }).catch(() => []);
+                for (const entry of versions) {
+                    if (!entry.isDirectory()) continue;
+                    items.push({
+                        category: "ESP-IDF Tool",
+                        name: toolDirectory.name,
+                        version: entry.name,
+                        path: path.join(toolRoot, entry.name),
+                        active: selectedTools[toolDirectory.name] === entry.name
+                    });
                 }
             }
         }
