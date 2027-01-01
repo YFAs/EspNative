@@ -18,9 +18,10 @@ The current validated ESP-IDF baseline is **ESP-IDF 6.1.1**. The Environment Too
 - **Project creation:** interactive wizard for ESP-IDF or ESP-HAL projects, target selection, runtime selection, project-name validation, and safe destination checks.
 - **ESP-IDF workflow:** environment setup, target selection, adaptive build, flash, serial monitor, clean, and diagnostics.
 - **Rust ESP-HAL workflow:** Rust toolchain checks, ESP-HAL project generation, Cargo release builds, espflash programming, serial monitoring, and Rust diagnostics.
-- **Native VS Code interface:** ESP Native Activity Bar, project/status view, workspace file explorer, and Components view.
+- **Native VS Code interface:** ESP Native Activity Bar, project/status view, workspace file explorer, and one unified Marketplace view.
+- **Unified Marketplace:** one native catalog for ESP-IDF components, ESP-IDF SDK releases, Python runtimes, Ninja, CMake, compiler toolchains, and other managed tools. It shows installed versions and their active state.
+- **Integrity verification:** component files are checked with Git blob SHA-1 and source-manifest SHA-256; ESP-IDF tool archives are verified by the official Espressif installer against SHA-256 values retrieved from the original ESP-IDF release metadata.
 - **Adaptive build scheduling:** Automatic, Manual, and Turbo job-count policies.
-- **Component Marketplace:** searchable component catalog with developer and programming-language metadata, verified README previews, dependency planning, installation, update, rollback, application CMake integration, and guarded uninstall for ESP-IDF components.
 - **Localization:** English and Turkish interface strings, with a system-language option for extension-owned UI text.
 - **Diagnostics:** framework-aware Doctor reports and a dedicated Output channel.
 
@@ -107,15 +108,19 @@ The scheduler passes its job count to Ninja for ESP-IDF direct builds and to Car
 
 Build artifacts stay on the normal configured filesystem. ESP Native does not create a RAM disk, virtual drive, or custom in-memory filesystem. Windows manages its own file cache.
 
-## Component Marketplace
+## Unified Marketplace
 
-The Components view is intended for ESP-IDF application components. It can browse the repository registry, search by name/description/category/developer/language, show authorship and source-language metadata, open verified README.md files in the VS Code Markdown preview, plan declared Marketplace dependencies, install packages, integrate selected dependencies into main/CMakeLists.txt, check for updates, roll back to saved versions, and uninstall only when integrity checks pass.
+The Marketplace view contains both ESP-IDF project components and host development tools. Component browsing retains search by name, description, category, developer and language, verified README previews, dependency planning, installation, update, rollback, application CMake integration and guarded uninstall. The environment side lists installed ESP-IDF SDKs, Python runtimes and ESP-IDF-managed tools, including each version's path and selected state. Use **Manage Versions** to open the relevant version picker.
 
-Marketplace installation does not automatically add a component to the application's dependency list. Use **Add to Application** and review the proposed REQUIRES or PRIV_REQUIRES change. The registry is maintained separately from the extension code; available packages may change over time.
+The central policy file is `marketplace/catalog.json` in `YFAs/EspNative`. It controls the component registry location and allow/deny rules for SDK, Python and tool versions. Actual installers and tool archives are fetched from their official upstream providers; the central catalog does not replace upstream checksum metadata.
+
+For ESP-IDF-managed tools, the extension fetches Espressif's original `tools/tools.json` from the official ESP-IDF tag at a pinned Git commit, checks its SHA-256 against the local SDK copy, then invokes the official `idf_tools.py` installer. That installer checks the downloaded archive against the original platform-specific SHA-256 and file size. Component files additionally have Git blob SHA-1 and manifest SHA-256 checks.
+
+Marketplace installation does not automatically add a component to the application's dependency list. Use **Add to Application** and review the proposed REQUIRES or PRIV_REQUIRES change.
 
 ## Interface and language
 
-The Activity Bar contains the ESP Native workflow view, a Workspace file explorer, and a Components view. File selection opens the file in VS Code; the Workspace view is not a replacement for the full Explorer.
+The Activity Bar contains the ESP Native workflow view, a Workspace file explorer, and a unified Marketplace view. File selection opens the file in VS Code; the Workspace view is not a replacement for the full Explorer.
 
 The setting **espNative.language** accepts:
 - **en** — English (default).
@@ -137,7 +142,8 @@ Command titles are also supplied through VS Code's package localization files. S
 | [Workspace view](docs/user-guide/workspace-view.md) | Workspace tree behavior |
 | [Build configuration](docs/configuration/build-configuration.md) | Automatic, Manual, and Turbo policies |
 | [Settings reference](docs/configuration/settings.md) | All contributed extension settings |
-| [Component Marketplace](docs/user-guide/component-marketplace.md) | Component installation and integrity workflow |
+| [Unified Marketplace](docs/user-guide/environment-tools-marketplace.md) | Components, SDKs, Python runtimes, toolchains, and upstream integrity checks |
+| [Component package details](docs/user-guide/component-marketplace.md) | Component dependencies, updates, rollback, and project integration |
 | [Architecture](docs/architecture/overview.md) | Extension modules and backend routing |
 | [Security model](docs/security/security-model.md) | Process execution and security boundaries |
 | [Troubleshooting](docs/troubleshooting/common-errors.md) | Diagnostic workflow and framework-specific errors |
@@ -162,7 +168,7 @@ The following names are the English command titles from the current package loca
 | ESP Native: Clean Build | Remove generated build output using the selected backend |
 | ESP Native: Run Diagnostics | Run IDF or Rust environment checks |
 | ESP Native: Configure Build | Select Automatic, Manual, or Turbo parallelism |
-| ESP Native: Browse Component Marketplace | Browse the ESP-IDF component catalog |
+| ESP Native: Open Marketplace | Open the unified component and development-tools catalog |
 | ESP Native: Open Settings | Open ESP Native settings |
 
 ## Important limitations
