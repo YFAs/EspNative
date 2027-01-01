@@ -240,6 +240,59 @@ export class RustProjectManager implements vscode.Disposable {
         this.closeListener = undefined;
     }
 
+    public async doctor(root: string): Promise<{
+        healthy: boolean;
+        checks: Array<{ name: string; passed: boolean; detail: string }>;
+    }> {
+        const metadata = await this.readProjectMetadata(root);
+        if (metadata?.framework !== "esphal") {
+            throw new Error("The open workspace is not an ESP-HAL project.");
+        }
+
+        const compiler = metadata.target === "esp32s3"
+            ? ["rustc", "+esp", "--version"]
+            : ["rustc", "+stable", "--version"];
+
+        const checks: Array<{ name: string; passed: boolean; detail: string }> = [];
+        const commands = [
+            { name: "Rust compiler", command: compiler[0], args: compiler.slice(1) },
+            { name: "Cargo", command: process.platform === "win32" ? "cargo.exe" : "cargo", args: ["--version"] },
+            { name: "esp-generate", command: process.platform === "win32" ? "esp-generate.exe" : "esp-generate", args: ["--version"] },
+            { name: "espflash", command: process.platform === "win32" ? "espflash.exe" : "espflash", args: ["--version"] }
+        ];
+
+        for (const item of commands) {
+            try {
+                const result = await this.runner.run({
+                    command: item.command,
+                    args: item.args,
+                    cwd: root,
+                    env: process.env,
+                    maxOutputCharacters: 20_000
+                });
+                const detail = (result.stdout || result.stderr).trim();
+                checks.push({
+                    name: item.name,
+                    passed: result.exitCode === 0,
+                    detail: result.exitCode === 0
+                        ? detail
+                        : detail || `Exited with code ${result.exitCode}`
+                });
+            } catch (error) {
+                checks.push({
+                    name: item.name,
+                    passed: false,
+                    detail: error instanceof Error ? error.message : String(error)
+                });
+            }
+        }
+
+        return {
+            healthy: checks.every(check => check.passed),
+            checks
+        };
+    }
+
     public async clean(root: string): Promise<void> {
         const result = await this.runner.run({
             command: process.platform === "win32" ? "cargo.exe" : "cargo",
