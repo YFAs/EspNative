@@ -45,17 +45,20 @@ export class ProjectCreationManager implements vscode.Disposable {
             selection.name
         );
 
+        let destinationExists = false;
         try {
             await access(destination);
+            destinationExists = true;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+                throw error;
+            }
+        }
+
+        if (destinationExists) {
             throw new Error(
                 `The destination already exists: ${destination}`
             );
-        } catch (error) {
-            if (error instanceof Error &&
-                "code" in error &&
-                error.code !== "ENOENT") {
-                throw error;
-            }
         }
 
         if (selection.framework === "esphal") {
@@ -317,6 +320,18 @@ export class ProjectCreationManager implements vscode.Disposable {
                 "Open this folder in ESP Native, select the target if needed, then run Build.",
                 ""
             ].join("\n"),
+            "utf8"
+        );
+
+        await mkdir(path.join(destination, ".vscode"), {
+            recursive: true
+        });
+
+        await writeFile(
+            path.join(destination, ".vscode", "settings.json"),
+            JSON.stringify({
+                "espNative.target": selection.target
+            }, null, 2) + "\\n",
             "utf8"
         );
 
