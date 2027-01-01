@@ -2,6 +2,7 @@ import * as path from "node:path";
 import {
     access,
     mkdir,
+    readFile,
     writeFile
 } from "node:fs/promises";
 import * as vscode from "vscode";
@@ -242,12 +243,22 @@ export class ProjectCreationManager implements vscode.Disposable {
     ): Promise<void> {
         const vscodeDirectory = path.join(destination, ".vscode");
         await mkdir(vscodeDirectory, { recursive: true });
+        const settingsPath = path.join(vscodeDirectory, "settings.json");
+        let settings: Record<string, unknown> = {};
+        try {
+            settings = JSON.parse(await readFile(settingsPath, "utf8")) as Record<string, unknown>;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+                throw new Error("Existing .vscode/settings.json is invalid JSON; refusing to overwrite it.");
+            }
+        }
+
+        settings["espNative.framework"] = selection.framework;
+        settings["espNative.target"] = selection.target;
+
         await writeFile(
-            path.join(vscodeDirectory, "settings.json"),
-            JSON.stringify({
-                "espNative.framework": selection.framework,
-                "espNative.target": selection.target
-            }, null, 2) + "\n",
+            settingsPath,
+            JSON.stringify(settings, null, 2) + "\n",
             "utf8"
         );
     }
