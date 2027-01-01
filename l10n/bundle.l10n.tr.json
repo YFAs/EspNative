@@ -257,8 +257,8 @@
   "README is unavailable": "README kullanılamıyor",
   "View Component Details": "Bileşen ayrıntılarını görüntüle",
   "Environment Tools Marketplace": "Geliştirme Ortamı Araçları Mağazası",
-  "Install another official ESP-IDF release side by side.": "Resmî ESP-IDF sürümlerinden birini mevcut kurulumun yanına yükleyin.",
-  "Install and select a Python version for ESP-IDF.": "ESP-IDF için istediğiniz Python sürümünü yükleyip seçin.",
+  "Install another official ESP-IDF release side by side.": "Başka bir resmi ESP-IDF sürümünü yan yana kurun.",
+  "Install and select a Python version for ESP-IDF.": "ESP-IDF için Python sürümü kurun ve seçin.",
   "ESP-IDF Tools": "ESP-IDF Araçları",
   "Manage Ninja, CMake, compiler toolchains and other IDF tools.": "Ninja, CMake, derleyici araç zincirleri ve diğer IDF araçlarını yönetin.",
   "Choose an environment tool category": "Bir ortam aracı kategorisi seçin",
@@ -294,5 +294,11 @@
   "Environment versions were installed and activated.": "Ortam sürümleri yüklendi ve etkinleştirildi.",
   "Configure espNative.idfPath and espNative.toolsPath before using the Environment Tools Marketplace.": "Geliştirme Ortamı Araçları Mağazası'nı kullanmadan önce espNative.idfPath ve espNative.toolsPath ayarlarını yapın.",
   "Setting up ESP-IDF environment": "ESP-IDF ortamı hazırlanıyor",
-  "Some selected tool versions are unavailable in the chosen ESP-IDF SDK and were cleared: {0}": "Seçilen bazı araç sürümleri bu ESP-IDF SDK'sında kullanılamıyor ve temizlendi: {0}"
+  "Some selected tool versions are unavailable in the chosen ESP-IDF SDK and were cleared: {0}": "Seçilen bazı araç sürümleri bu ESP-IDF SDK'sında kullanılamıyor ve temizlendi: {0}",
+  "Unified ESP Native Marketplace": "Birleşik ESP Native Mağazası",
+  "Choose a development tool category": "Bir geliştirme aracı kategorisi seçin",
+  "ESP-IDF SDK": "ESP-IDF SDK",
+  "Python Runtime": "Python Çalışma Zamanı",
+  "Installed Components ({0})": "Yüklü Bileşenler ({0})",
+  "Check for Component Updates": "Bileşen Güncellemelerini Denetle"
 }
