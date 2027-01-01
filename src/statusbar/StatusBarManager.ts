@@ -56,7 +56,7 @@ export class StatusBarManager implements vscode.Disposable {
             return;
         }
 
-        this.activity.text = `$(sync~spin) ${activity}`;
+        this.activity.text = `$(sync~spin) ${vscode.l10n.t(activity)}`;
         this.activity.show();
     }
 
