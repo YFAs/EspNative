@@ -1,4 +1,3 @@
-
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { EnvironmentManager } from "../environment/EnvironmentManager";
@@ -10,6 +9,7 @@ interface EspNativeNode {
     readonly description?: string;
     readonly icon?: string;
     readonly command?: string;
+    readonly expanded?: boolean;
     readonly children?: readonly EspNativeNode[];
 }
 
@@ -40,16 +40,13 @@ export class EspNativeViewProvider
     }
 
     public getTreeItem(element: EspNativeNode): vscode.TreeItem {
-        const collapsibleState =
-            element.kind === "section"
+        const collapsibleState = element.kind === "section"
+            ? element.expanded
                 ? vscode.TreeItemCollapsibleState.Expanded
-                : vscode.TreeItemCollapsibleState.None;
+                : vscode.TreeItemCollapsibleState.Collapsed
+            : vscode.TreeItemCollapsibleState.None;
 
-        const item = new vscode.TreeItem(
-            element.label,
-            collapsibleState
-        );
-
+        const item = new vscode.TreeItem(element.label, collapsibleState);
         item.description = element.description;
         item.contextValue = element.kind;
 
@@ -67,95 +64,83 @@ export class EspNativeViewProvider
         return item;
     }
 
-    public getChildren(
-        element?: EspNativeNode
-    ): EspNativeNode[] {
-        if (element) {
-            return [...(element.children ?? [])];
-        }
+    public getChildren(element?: EspNativeNode): EspNativeNode[] {
+        if (element) return [...(element.children ?? [])];
 
+        const t = vscode.l10n.t;
         const config = vscode.workspace.getConfiguration("espNative");
         const workspace = vscode.workspace.workspaceFolders?.[0];
         const state = this.environment.getState();
 
-        const target = config.get<string>("target", "esp32s3");
+        const target = config.get<string>("target", "esp32s3").toUpperCase();
         const framework = config.get<string>("framework", "espidf");
-        const port =
-            this.serial.getSelectedPort() ||
-            config.get<string>("port", "");
+        const port = this.serial.getSelectedPort() || config.get<string>("port", "");
+        const workspaceName = workspace
+            ? path.basename(workspace.uri.fsPath)
+            : t("No project open");
 
         const ready = state?.ready === true;
-        const environmentItems: EspNativeNode[] = framework === "esphal"
-            ? [
-                {
-                    label: "ESP-HAL Rust Toolchain",
-                    kind: "info",
-                    icon: "package"
-                },
-                {
-                    label: "Setup Rust Environment",
-                    kind: "action",
-                    icon: "download",
-                    command: "espNative.setupRustEnvironment"
-                },
-                {
-                    label: "Run Rust Diagnostics",
-                    kind: "action",
-                    icon: "stethoscope",
-                    command: "espNative.doctor"
-                }
-            ]
-            : [
-                {
-                    label: ready ? "ESP-IDF Ready" : "ESP-IDF Not Ready",
-                    kind: "info",
-                    icon: ready ? "check-circle" : "warning"
-                },
-                {
-                    label: "Setup ESP-IDF Environment",
-                    kind: "action",
-                    icon: "download",
-                    command: "espNative.setupEnvironment"
-                },
-                {
-                    label: "Run ESP-IDF Diagnostics",
-                    kind: "action",
-                    icon: "stethoscope",
-                    command: "espNative.doctor"
-                }
-            ];
+        const frameworkName = framework === "esphal" ? "ESP-HAL · Rust" : "ESP-IDF · C/C++";
+        const environmentState = framework === "esphal"
+            ? t("Rust toolchain")
+            : ready
+                ? t("ESP-IDF ready")
+                : t("ESP-IDF not configured");
 
         return [
             {
-                label: "PROJECT",
+                label: t("Quick Actions"),
+                kind: "section",
+                icon: "rocket",
+                expanded: true,
+                children: [
+                    {
+                        label: t("Build"),
+                        description: t("Compile firmware"),
+                        kind: "action",
+                        icon: "play",
+                        command: "espNative.build"
+                    },
+                    {
+                        label: t("Build, Flash & Monitor"),
+                        description: t("Run the complete device workflow"),
+                        kind: "action",
+                        icon: "debug-start",
+                        command: "espNative.buildFlashMonitor"
+                    }
+                ]
+            },
+            {
+                label: t("Project"),
                 kind: "section",
                 icon: "folder",
                 children: [
                     {
-                        label: workspace
-                            ? path.basename(workspace.uri.fsPath)
-                            : "No project open",
+                        label: workspaceName,
+                        description: t("Open workspace"),
                         kind: "info",
                         icon: "folder-open"
                     },
                     {
-                        label: `Framework: ${framework === "esphal" ? "ESP-HAL (Rust)" : "ESP-IDF (C/C++)"}`,
+                        label: frameworkName,
+                        description: t("Framework"),
                         kind: "info",
                         icon: "code"
                     },
                     {
-                        label: `Target: ${target}`,
+                        label: target,
+                        description: t("Target chip"),
                         kind: "info",
-                        icon: "chip"
+                        icon: "circuit-board"
                     },
                     {
-                        label: "Create New Project",
+                        label: t("Create New Project"),
                         kind: "action",
                         icon: "file-plus",
                         command: "espNative.createProject"
                     },
                     {
-                        label: "Select Target",
+                        label: t("Select Target"),
                         kind: "action",
                         icon: "settings",
                         command: "espNative.selectTarget"
@@ -163,60 +148,30 @@ export class EspNativeViewProvider
                 ]
             },
             {
-                label: "BUILD",
+                label: t("Device"),
                 kind: "section",
-                icon: "tools",
+                icon: "plug",
                 children: [
                     {
-                        label: "Build",
-                        kind: "action",
-                        icon: "play",
-                        command: "espNative.build"
-                    },
-                    {
-                        label: "Clean Build",
-                        kind: "action",
-                        icon: "trash",
-                        command: "espNative.clean"
-                    },
-                    {
-                        label: "Build, Flash & Monitor",
-                        kind: "action",
-                        icon: "rocket",
-                        command: "espNative.buildFlashMonitor"
-                    },
-                    {
-                        label: "Build Settings",
-                        kind: "action",
-                        icon: "settings-gear",
-                        command: "espNative.openSettings"
-                    }
-                ]
-            },
-            {
-                label: "DEVICE",
-                kind: "section",
-                icon: "circuit-board",
-                children: [
-                    {
-                        label: port || "No serial port selected",
+                        label: port || t("No serial port selected"),
+                        description: t("Serial port"),
                         kind: "info",
-                        icon: "plug"
+                        icon: "usb"
                     },
                     {
-                        label: "Select Serial Port",
+                        label: t("Select Serial Port"),
                         kind: "action",
-                        icon: "usb",
+                        icon: "plug",
                         command: "espNative.selectPort"
                     },
                     {
-                        label: "Flash",
+                        label: t("Flash Firmware"),
                         kind: "action",
                         icon: "zap",
                         command: "espNative.flash"
                     },
                     {
-                        label: "Serial Monitor",
+                        label: t("Serial Monitor"),
                         kind: "action",
                         icon: "terminal",
                         command: "espNative.monitor"
@@ -224,10 +179,60 @@ export class EspNativeViewProvider
                 ]
             },
             {
-                label: "ENVIRONMENT",
+                label: t("Environment"),
                 kind: "section",
                 icon: "server",
-                children: environmentItems
+                children: [
+                    {
+                        label: environmentState,
+                        description: framework === "esphal"
+                            ? t("Rust tools")
+                            : t("Toolchain status"),
+                        kind: "info",
+                        icon: framework === "esphal" || ready ? "check-circle" : "warning"
+                    },
+                    {
+                        label: framework === "esphal"
+                            ? t("Check / Install Rust Tools")
+                            : t("Setup ESP-IDF"),
+                        kind: "action",
+                        icon: "download",
+                        command: framework === "esphal"
+                            ? "espNative.setupRustEnvironment"
+                            : "espNative.setupEnvironment"
+                    },
+                    {
+                        label: t("Run Diagnostics"),
+                        kind: "action",
+                        icon: "stethoscope",
+                        command: "espNative.doctor"
+                    }
+                ]
+            },
+            {
+                label: t("Advanced"),
+                kind: "section",
+                icon: "settings-gear",
+                children: [
+                    {
+                        label: t("Clean Build"),
+                        kind: "action",
+                        icon: "trash",
+                        command: "espNative.clean"
+                    },
+                    {
+                        label: t("Build Configuration"),
+                        kind: "action",
+                        icon: "sliders",
+                        command: "espNative.configureBuild"
+                    },
+                    {
+                        label: t("Open Settings"),
+                        kind: "action",
+                        icon: "settings",
+                        command: "espNative.openSettings"
+                    }
+                ]
             }
         ];
     }
