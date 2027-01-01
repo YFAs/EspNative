@@ -28,7 +28,7 @@ This is a Git commit identity check, not a claim that Espressif publishes a SHA-
 
 ## Python runtime
 
-On Windows, ESP Native uses the official Python Install Manager to list and install CPython runtimes into a private `runtimes` directory. Install the official manager before using this category. The extension does not download Python installers from a third-party mirror or bootstrap the manager itself.
+On Windows, ESP Native uses the official Python Install Manager to list and install CPython runtimes into a private `runtimes` directory. Both discovery and installation explicitly pass the official `https://www.python.org/ftp/python/index-windows.json` source, so a user-configured alternate feed is not silently used. The official manager validates the signed feed using its built-in Python Software Foundation publisher policy and verifies package hashes when the feed provides them. The feed schema permits hash metadata to be absent for some entries; those entries are therefore not described as independently SHA-256-verified by ESP Native. Install the official manager before using this category. The extension does not download Python installers from a third-party mirror or bootstrap the manager itself.
 
 After selecting a Python runtime, ESP Native creates a separate ESP-IDF virtual environment for the active SDK/Python major-minor pair. The ESP-IDF environment manager checks the selected Python version against that SDK's requirements. Any artifact integrity checks for the runtime installer remain the responsibility of the official Python Install Manager and its distribution feed.
 
