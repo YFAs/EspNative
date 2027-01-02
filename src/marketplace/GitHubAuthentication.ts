@@ -107,8 +107,9 @@ export async function requestGitHubApi(
         let settled = false;
         let receivedSize = 0;
         const chunks: Buffer[] = [];
+        let request: https.ClientRequest | undefined;
         const timeout = setTimeout(() => {
-            request.destroy(new Error("GitHub Marketplace request timed out."));
+            request?.destroy(new Error("GitHub Marketplace request timed out."));
         }, 20000);
 
         const finish = (error?: Error, body?: Buffer): void => {
@@ -119,7 +120,7 @@ export async function requestGitHubApi(
             else resolve(body ?? Buffer.alloc(0));
         };
 
-        const request = https.request(target, {
+        request = https.request(target, {
             method: "GET",
             headers: {
                 "Authorization": "Bearer " + accessToken,
