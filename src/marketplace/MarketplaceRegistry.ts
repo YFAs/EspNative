@@ -1,4 +1,4 @@
-import { requestGitHubApi } from "./GitHubAuthentication";
+import { logGitHubDiagnostic, requestGitHubApi } from "./GitHubAuthentication";
 
 export interface MarketplaceVersionPolicy {
     readonly allowedVersions: readonly string[];
@@ -224,7 +224,7 @@ async function fetchMarketplaceRegistry(): Promise<MarketplaceRegistrySnapshot> 
 function logMarketplaceFallback(ref: string): void {
     // The logger is registered by GitHubAuthentication; use its diagnostic
     // surface through the exported request helper's adjacent module logger.
-    console.warn("[GITHUB] Main does not contain marketplace/catalog.json yet; retrying catalog on " + ref + ".");
+    logGitHubDiagnostic("Main does not contain marketplace/catalog.json yet; retrying catalog on " + ref + ".");
 }
 
 /**
