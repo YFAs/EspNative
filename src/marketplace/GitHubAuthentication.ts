@@ -552,6 +552,8 @@ async function requestGitHubBuffer(
         response = await requestWithNodeHttps(target, headers, remaining, proxyUrl);
     }
 
+    logDiagnostic("GitHub response: HTTP " + response.statusCode + " from " + target.hostname + ".");
+
     if (response.statusCode >= 300 && response.statusCode < 400) {
         if (!response.location) {
             throw new Error("GitHub redirect did not include a Location header.");
