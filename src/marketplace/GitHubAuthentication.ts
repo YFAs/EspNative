@@ -533,7 +533,7 @@ async function requestGitHubBuffer(
         throw new Error("GitHub Marketplace operation exceeded the 20-second time limit.");
     }
 
-    let response: HttpResponseData;
+    let response: HttpResponseData | undefined;
     if (process.platform === "win32") {
         const proxyUrl = configuredProxyUrl();
         logDiagnostic(proxyUrl
@@ -562,7 +562,7 @@ async function requestGitHubBuffer(
             }
         }
         if (lastError) throw lastError;
-        if (!response!) throw new Error("Windows HTTP transport returned no response.");
+        if (!response) throw new Error("Windows HTTP transport returned no response.");
     } else {
         const proxyUrl = configuredProxyUrl();
         const headers: Record<string, string> = {
@@ -577,6 +577,7 @@ async function requestGitHubBuffer(
         response = await requestWithNodeHttps(target, headers, remaining, proxyUrl);
     }
 
+    if (!response) throw new Error("GitHub Marketplace transport returned no response.");
     logDiagnostic("GitHub response: HTTP " + response.statusCode + " from " + target.hostname + ".");
 
     if (response.statusCode >= 300 && response.statusCode < 400) {
