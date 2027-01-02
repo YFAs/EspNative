@@ -45,6 +45,11 @@ export interface MarketplaceRegistrySnapshot {
 
 const REPOSITORY = "YFAs/EspNative";
 const API_ROOT = "https://api.github.com";
+const REGISTRY_CACHE_TTL_MS = 60_000;
+
+let cachedSnapshot: MarketplaceRegistrySnapshot | undefined;
+let cachedAt = 0;
+let registryLoad: Promise<MarketplaceRegistrySnapshot> | undefined;
 
 function asRecord(value: unknown): Record<string, unknown> {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -168,7 +173,7 @@ function validateRegistry(value: unknown): MarketplaceRegistry {
     };
 }
 
-export async function loadMarketplaceRegistry(): Promise<MarketplaceRegistrySnapshot> {
+async function fetchMarketplaceRegistry(): Promise<MarketplaceRegistrySnapshot> {
     const commitBytes = await requestGitHubApi(
         API_ROOT + "/repos/" + REPOSITORY + "/commits/main",
         "application/vnd.github+json"
@@ -179,8 +184,8 @@ export async function loadMarketplaceRegistry(): Promise<MarketplaceRegistrySnap
     }
 
     // Fetch the catalog from the authenticated Contents API, pinned to the
-    // immutable commit. The HTTPS client avoids Extension Host fetch/proxy
-    // behavior that can leave the progress notification waiting indefinitely.
+    // immutable commit. The HTTPS client applies one deadline across both
+    // authentication and network I/O, so progress cannot remain pending forever.
     const catalogUrl = API_ROOT + "/repos/" + REPOSITORY +
         "/contents/marketplace/catalog.json?ref=" + encodeURIComponent(commitData.sha);
     const catalogBytes = await requestGitHubApi(
@@ -194,6 +199,34 @@ export async function loadMarketplaceRegistry(): Promise<MarketplaceRegistrySnap
     const registry = validateRegistry(JSON.parse(content));
 
     return { commit: commitData.sha, registry };
+}
+
+/**
+ * Shares one in-flight catalog load across Component and Environment views.
+ * The short TTL prevents repeated clicks from generating duplicate GitHub
+ * authentication/API requests while keeping policy updates reasonably fresh.
+ */
+export function loadMarketplaceRegistry(): Promise<MarketplaceRegistrySnapshot> {
+    if (cachedSnapshot && Date.now() - cachedAt < REGISTRY_CACHE_TTL_MS) {
+        return Promise.resolve(cachedSnapshot);
+    }
+    if (registryLoad) {
+        return registryLoad;
+    }
+
+    const pending = fetchMarketplaceRegistry();
+    registryLoad = pending;
+    pending.then(
+        snapshot => {
+            cachedSnapshot = snapshot;
+            cachedAt = Date.now();
+            if (registryLoad === pending) registryLoad = undefined;
+        },
+        () => {
+            if (registryLoad === pending) registryLoad = undefined;
+        }
+    );
+    return pending;
 }
 
 export function isVersionAllowed(
