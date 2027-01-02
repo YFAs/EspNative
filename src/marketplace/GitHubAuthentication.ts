@@ -30,6 +30,10 @@ function logDiagnostic(message: string): void {
     }
 }
 
+export function logGitHubDiagnostic(message: string): void {
+    logDiagnostic(message);
+}
+
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
     return new Promise<T>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error(message)), Math.max(1, timeoutMs));
