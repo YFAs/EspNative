@@ -58,8 +58,7 @@ export function activate(context: vscode.ExtensionContext): void {
         "espNative.openMarketplace",
         async () => {
             // Open the ESP Native view container, then focus its Marketplace
-            // TreeView through the public VS Code API. Avoid relying on
-            // workbench.action.focusView, which is not available in all hosts.
+            // TreeView through the public VS Code API instead of a workbench-only command.
             await vscode.commands.executeCommand("workbench.view.extension.espNative");
             const roots = await componentViewProvider.getChildren();
             if (roots.length > 0) {
