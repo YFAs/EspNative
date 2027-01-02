@@ -62,38 +62,44 @@ function normalizeGitHubUrl(value: string): URL {
             throw new Error("Marketplace URL contains invalid path encoding.");
         }
 
+        // Private ESP Native files are read through the authenticated Contents API.
         if (
-            segments.length < 4 ||
-            segments[0] !== "YFAs" ||
-            segments[1] !== "EspNative" ||
-            !/^[a-f0-9]{40}$/i.test(segments[2])
+            segments[0] === "YFAs" &&
+            segments[1] === "EspNative" &&
+            segments.length >= 4 &&
+            /^[a-f0-9]{40}$/i.test(segments[2])
         ) {
-            throw new Error("Marketplace raw URL is not a pinned YFAs/EspNative repository file.");
+            const commit = segments[2];
+            const filePath = segments.slice(3).map(encodeURIComponent).join("/");
+            target = new URL(
+                "https://api.github.com/repos/YFAs/EspNative/contents/" +
+                filePath + "?ref=" + encodeURIComponent(commit)
+            );
+        } else if (
+            // Public Espressif metadata is fetched directly from its original source.
+            segments[0] === "espressif" &&
+            segments[1] === "esp-idf" &&
+            segments.length >= 4 &&
+            /^[a-f0-9]{40}$/i.test(segments[2])
+        ) {
+            return target;
+        } else {
+            throw new Error("Marketplace raw URL is not an approved pinned GitHub repository file.");
         }
-
-        const commit = segments[2];
-        const filePath = segments.slice(3).map(encodeURIComponent).join("/");
-        target = new URL(
-            "https://api.github.com/repos/YFAs/EspNative/contents/" +
-            filePath + "?ref=" + encodeURIComponent(commit)
-        );
     }
 
-    if (target.hostname !== "api.github.com") {
-        throw new Error("Marketplace request host is not an approved GitHub API endpoint.");
+    if (target.hostname !== "api.github.com" &&
+        target.hostname !== "raw.githubusercontent.com") {
+        throw new Error("Marketplace request host is not an approved GitHub endpoint.");
     }
 
     return target;
 }
 
-/**
- * Fetches authenticated GitHub API content using Node's HTTPS transport.
- * This avoids global fetch's inconsistent proxy behavior in VS Code's
- * Extension Host and keeps private repository requests on api.github.com.
- */
-export async function requestGitHubApi(
+async function requestGitHubBuffer(
     url: string,
     accept: string,
+    authenticated: boolean,
     redirects = 0
 ): Promise<Buffer> {
     if (redirects > 5) {
@@ -101,7 +107,14 @@ export async function requestGitHubApi(
     }
 
     const target = normalizeGitHubUrl(url);
-    const accessToken = await getGitHubAccessToken();
+    if (authenticated && target.hostname !== "api.github.com") {
+        throw new Error("Private GitHub credentials may only be sent to api.github.com.");
+    }
+    if (!authenticated && target.hostname !== "raw.githubusercontent.com") {
+        throw new Error("Unauthenticated requests are restricted to approved public raw GitHub files.");
+    }
+
+    const accessToken = authenticated ? await getGitHubAccessToken() : undefined;
 
     return new Promise<Buffer>((resolve, reject) => {
         let settled = false;
@@ -120,15 +133,19 @@ export async function requestGitHubApi(
             else resolve(body ?? Buffer.alloc(0));
         };
 
+        const headers: Record<string, string> = {
+            "Accept": accept,
+            "User-Agent": "ESP-Native-VSCode",
+            "Accept-Encoding": "identity"
+        };
+        if (accessToken) {
+            headers.Authorization = "Bearer " + accessToken;
+            headers["X-GitHub-Api-Version"] = "2022-11-28";
+        }
+
         request = https.request(target, {
             method: "GET",
-            headers: {
-                "Authorization": "Bearer " + accessToken,
-                "Accept": accept,
-                "User-Agent": "ESP-Native-VSCode",
-                "X-GitHub-Api-Version": "2022-11-28",
-                "Accept-Encoding": "identity"
-            }
+            headers
         }, response => {
             const status = response.statusCode ?? 0;
 
@@ -143,6 +160,12 @@ export async function requestGitHubApi(
                 let redirected: URL;
                 try {
                     redirected = normalizeGitHubUrl(new URL(location, target).toString());
+                    if (
+                        (authenticated && redirected.hostname !== "api.github.com") ||
+                        (!authenticated && redirected.hostname !== "raw.githubusercontent.com")
+                    ) {
+                        throw new Error("GitHub redirect changed to an unapproved host.");
+                    }
                 } catch (error) {
                     finish(error instanceof Error ? error : new Error(String(error)));
                     return;
@@ -150,8 +173,12 @@ export async function requestGitHubApi(
 
                 settled = true;
                 clearTimeout(timeout);
-                void requestGitHubApi(redirected.toString(), accept, redirects + 1)
-                    .then(resolve, reject);
+                void requestGitHubBuffer(
+                    redirected.toString(),
+                    accept,
+                    authenticated,
+                    redirects + 1
+                ).then(resolve, reject);
                 return;
             }
 
@@ -170,7 +197,10 @@ export async function requestGitHubApi(
             response.on("end", () => {
                 const body = Buffer.concat(chunks, receivedSize);
                 if (status !== 200) {
-                    finish(githubPrivateRepositoryError(status, target.pathname));
+                    finish(authenticated
+                        ? githubPrivateRepositoryError(status, target.pathname)
+                        : new Error("Official GitHub source request failed (HTTP " + status + "): " + target.pathname)
+                    );
                     return;
                 }
                 finish(undefined, body);
@@ -182,4 +212,14 @@ export async function requestGitHubApi(
         request.on("error", error => finish(error));
         request.end();
     });
+}
+
+/** Fetches private repository metadata/files using VS Code's GitHub session. */
+export function requestGitHubApi(url: string, accept: string): Promise<Buffer> {
+    return requestGitHubBuffer(url, accept, true);
+}
+
+/** Fetches public, pinned Espressif source metadata without forwarding credentials. */
+export function requestPublicGitHubRaw(url: string, accept = "text/plain"): Promise<Buffer> {
+    return requestGitHubBuffer(url, accept, false);
 }
