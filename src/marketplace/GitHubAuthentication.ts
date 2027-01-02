@@ -1,11 +1,19 @@
 import * as https from "node:https";
 import type { ClientRequest } from "node:http";
 import type { TLSSocket } from "node:tls";
+import { spawn } from "node:child_process";
 import * as vscode from "vscode";
 
 const REQUEST_TIMEOUT_MS = 20000;
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 type DiagnosticLogger = (message: string) => void;
 type ProxyAgentOptions = https.AgentOptions & { proxyEnv?: NodeJS.ProcessEnv };
+
+interface HttpResponseData {
+    readonly statusCode: number;
+    readonly location?: string;
+    readonly body: Buffer;
+}
 
 let diagnosticLogger: DiagnosticLogger | undefined;
 let authenticationRequest: Promise<string> | undefined;
@@ -156,62 +164,336 @@ function normalizeGitHubUrl(value: string): URL {
     return target;
 }
 
-function getProxyAgent(): https.Agent | undefined {
-    const httpSettings = vscode.workspace.getConfiguration("http");
-    const configuredProxy = httpSettings.get<string>("proxy")?.trim();
-    const proxyEnv: NodeJS.ProcessEnv = { ...process.env };
+function normalizeProxyUrl(value: string): string {
+    const normalized = /^[a-z][a-z0-9+.-]*:\/\//i.test(value)
+        ? value
+        : "http://" + value;
+    const proxy = new URL(normalized);
+    if ((proxy.protocol !== "http:" && proxy.protocol !== "https:") || !proxy.hostname) {
+        throw new Error("Proxy must be an HTTP or HTTPS URL.");
+    }
+    return proxy.toString();
+}
 
-    if (configuredProxy) {
-        let proxyUrl: URL;
+function configuredProxyUrl(): string | undefined {
+    const configured = vscode.workspace.getConfiguration("http").get<string>("proxy")?.trim();
+    if (configured) {
         try {
-            proxyUrl = new URL(
-                /^[a-z][a-z0-9+.-]*:\/\//i.test(configuredProxy)
-                    ? configuredProxy
-                    : "http://" + configuredProxy
-            );
+            return normalizeProxyUrl(configured);
         } catch {
-            throw new Error("VS Code http.proxy is not a valid proxy URL.");
-        }
-        if ((proxyUrl.protocol !== "http:" && proxyUrl.protocol !== "https:") ||
-            !proxyUrl.hostname) {
-            throw new Error("VS Code http.proxy must use an HTTP or HTTPS proxy URL.");
-        }
-        if (!proxyEnv.HTTPS_PROXY && !proxyEnv.https_proxy) {
-            proxyEnv.HTTPS_PROXY = proxyUrl.toString();
+            throw new Error("VS Code http.proxy is not a valid HTTP/HTTPS proxy URL.");
         }
     }
 
-    const proxyValue = proxyEnv.HTTPS_PROXY || proxyEnv.https_proxy;
-    const hasProxy = Boolean(proxyValue);
-    if (!hasProxy) {
-        logDiagnostic("Network route: direct HTTPS (no HTTPS_PROXY or VS Code http.proxy configured).");
-        return undefined;
+    const environmentProxy = process.env.HTTPS_PROXY || process.env.https_proxy;
+    if (environmentProxy) {
+        try {
+            return normalizeProxyUrl(environmentProxy);
+        } catch {
+            throw new Error("HTTPS_PROXY contains an invalid proxy URL.");
+        }
     }
+    return undefined;
+}
 
-    // Node's built-in proxy-aware Agent is available in Node 22.21+, 24.5+,
-    // and current releases. It keeps proxy credentials out of request headers.
+function supportsNodeProxyAgent(): boolean {
     const [major, minor] = process.versions.node.split(".").map(Number);
-    const supportsProxyAgent = major >= 25 ||
+    return major >= 25 ||
         (major === 24 && minor >= 5) ||
         (major === 22 && minor >= 21);
-    if (!supportsProxyAgent) {
-        throw new Error(
-            "A proxy is configured, but this Extension Host Node.js version cannot use its native HTTPS proxy support. Update VS Code or remove the obsolete proxy setting."
-        );
+}
+
+/**
+ * On Windows, HttpClientHandler uses the Windows system proxy/PAC configuration
+ * and Windows' default proxy credentials. This is important because the
+ * Chromium proxy used by the VS Code UI is not automatically inherited by
+ * Node.js extension-host requests.
+ *
+ * The GitHub token is sent to the helper through stdin, never through process
+ * arguments, environment variables, logs, or a temporary file.
+ */
+function requestWithWindowsSystemProxy(
+    target: URL,
+    accept: string,
+    accessToken: string | undefined,
+    proxyUrl: string | undefined,
+    timeoutMs: number
+): Promise<HttpResponseData> {
+    const script = String.raw`
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$handler = $null
+$client = $null
+$request = $null
+$response = $null
+try {
+    $payload = ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd())
+    $handler = [System.Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+
+    if (-not [string]::IsNullOrWhiteSpace([string]$payload.proxyUrl)) {
+        $proxyUri = [Uri]([string]$payload.proxyUrl)
+        $proxy = [System.Net.WebProxy]::new($proxyUri)
+        $proxy.Credentials = [System.Net.CredentialCache]::DefaultCredentials
+        $handler.Proxy = $proxy
+        $handler.UseProxy = $true
+    } else {
+        $systemProxy = [System.Net.WebRequest]::DefaultWebProxy
+        if ($null -ne $systemProxy) {
+            $systemProxy.Credentials = [System.Net.CredentialCache]::DefaultCredentials
+            $handler.Proxy = $systemProxy
+            $handler.UseProxy = $true
+        } else {
+            $handler.UseProxy = $false
+        }
     }
 
-    try {
-        const proxyUrl = new URL(proxyValue);
+    $client = [System.Net.Http.HttpClient]::new($handler)
+    $client.Timeout = [TimeSpan]::FromMilliseconds([double]$payload.timeoutMs)
+    $request = [System.Net.Http.HttpRequestMessage]::new(
+        [System.Net.Http.HttpMethod]::Get,
+        [Uri]([string]$payload.url)
+    )
+    $null = $request.Headers.TryAddWithoutValidation('Accept', [string]$payload.accept)
+    $null = $request.Headers.TryAddWithoutValidation('User-Agent', 'ESP-Native-VSCode')
+
+    if (-not [string]::IsNullOrWhiteSpace([string]$payload.accessToken)) {
+        $request.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new(
+            'Bearer',
+            [string]$payload.accessToken
+        )
+        $null = $request.Headers.TryAddWithoutValidation('X-GitHub-Api-Version', '2022-11-28')
+    }
+
+    $response = $client.SendAsync(
+        $request,
+        [System.Net.Http.HttpCompletionOption]::ResponseContentRead
+    ).GetAwaiter().GetResult()
+
+    $bodyBytes = $response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+    $location = ''
+    if ($null -ne $response.Headers.Location) {
+        $location = $response.Headers.Location.ToString()
+    }
+
+    $result = @{
+        statusCode = [int]$response.StatusCode
+        location = $location
+        bodyBase64 = [Convert]::ToBase64String($bodyBytes)
+    }
+    [Console]::Out.WriteLine(($result | ConvertTo-Json -Compress))
+} catch {
+    [Console]::Error.WriteLine($_.Exception.ToString())
+    exit 1
+} finally {
+    if ($null -ne $response) { $response.Dispose() }
+    if ($null -ne $request) { $request.Dispose() }
+    if ($null -ne $client) { $client.Dispose() }
+    if ($null -ne $handler) { $handler.Dispose() }
+}
+`;
+
+    const encodedScript = Buffer.from(script, "utf16le").toString("base64");
+    const child = spawn(
+        "powershell.exe",
+        ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodedScript],
+        { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] }
+    );
+
+    return new Promise<HttpResponseData>((resolve, reject) => {
+        let settled = false;
+        let stdout = "";
+        let stderr = "";
+        const maxOutputChars = Math.ceil(MAX_RESPONSE_BYTES * 1.5) + 1024 * 1024;
+        const timer = setTimeout(() => {
+            child.kill();
+            finish(new Error("Windows system-proxy HTTP request timed out."));
+        }, Math.max(1, timeoutMs));
+
+        const finish = (error?: Error, response?: HttpResponseData): void => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (error) reject(error);
+            else if (response) resolve(response);
+            else reject(new Error("Windows HTTP transport returned no response."));
+        };
+
+        child.stdout.setEncoding("utf8");
+        child.stderr.setEncoding("utf8");
+        child.stdout.on("data", (chunk: string) => {
+            stdout += chunk;
+            if (stdout.length > maxOutputChars) {
+                child.kill();
+                finish(new Error("Windows HTTP transport response exceeds the Marketplace size limit."));
+            }
+        });
+        child.stderr.on("data", (chunk: string) => {
+            if (stderr.length < 256 * 1024) stderr += chunk;
+        });
+        child.once("error", error => finish(new Error(
+            "Could not start Windows PowerShell HTTP transport: " + error.message
+        )));
+        child.once("close", code => {
+            if (settled) return;
+            if (code !== 0) {
+                finish(new Error(
+                    "Windows system-proxy HTTP transport failed" +
+                    (stderr.trim() ? ": " + stderr.trim() : " (exit code " + code + ").")
+                ));
+                return;
+            }
+
+            try {
+                const lines = stdout.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+                const parsed = JSON.parse(lines[lines.length - 1]) as {
+                    statusCode?: unknown;
+                    location?: unknown;
+                    bodyBase64?: unknown;
+                };
+                if (typeof parsed.statusCode !== "number" ||
+                    typeof parsed.bodyBase64 !== "string") {
+                    throw new Error("Windows HTTP transport returned an invalid response.");
+                }
+
+                const body = Buffer.from(parsed.bodyBase64, "base64");
+                if (body.length > MAX_RESPONSE_BYTES) {
+                    throw new Error("Windows HTTP transport response exceeds 64 MB.");
+                }
+
+                finish(undefined, {
+                    statusCode: parsed.statusCode,
+                    location: typeof parsed.location === "string" ? parsed.location : undefined,
+                    body
+                });
+            } catch (error) {
+                finish(error instanceof Error
+                    ? new Error("Could not parse Windows HTTP response: " + error.message)
+                    : new Error(String(error))
+                );
+            }
+        });
+
+        child.stdin.on("error", error => {
+            if (!settled) finish(new Error("Could not send request data to Windows HTTP transport: " + error.message));
+        });
+        child.stdin.end(JSON.stringify({
+            url: target.toString(),
+            accept,
+            accessToken: accessToken ?? "",
+            proxyUrl: proxyUrl ?? "",
+            timeoutMs
+        }), "utf8");
+    });
+}
+
+function requestWithNodeHttps(
+    target: URL,
+    headers: Record<string, string>,
+    timeoutMs: number,
+    proxyUrl: string | undefined
+): Promise<HttpResponseData> {
+    let agent: https.Agent | undefined;
+    if (proxyUrl) {
+        if (!supportsNodeProxyAgent()) {
+            return Promise.reject(new Error(
+                "A proxy is configured, but this Extension Host Node.js version does not support native proxy-aware HTTPS agents. Update VS Code or use a newer Extension Host runtime."
+            ));
+        }
+        const proxyEnv: NodeJS.ProcessEnv = { ...process.env, HTTPS_PROXY: proxyUrl };
+        agent = new https.Agent({ keepAlive: false, proxyEnv } as ProxyAgentOptions);
+        const parsedProxy = new URL(proxyUrl);
         logDiagnostic("Network route: HTTPS through configured proxy " +
-            proxyUrl.hostname + ":" + (proxyUrl.port || (proxyUrl.protocol === "https:" ? "443" : "80")) + ".");
-    } catch {
-        throw new Error("HTTPS_PROXY contains an invalid proxy URL.");
+            parsedProxy.hostname + ":" + (parsedProxy.port || (parsedProxy.protocol === "https:" ? "443" : "80")) + ".");
+    } else {
+        logDiagnostic("Network route: direct HTTPS (no explicit proxy configured).");
     }
 
-    return new https.Agent({
-        keepAlive: false,
-        proxyEnv
-    } as ProxyAgentOptions);
+    return new Promise<HttpResponseData>((resolve, reject) => {
+        let settled = false;
+        let connectionPhase = "DNS lookup/socket connection";
+        let request: ClientRequest | undefined;
+        let receivedSize = 0;
+        const chunks: Buffer[] = [];
+        const timer = setTimeout(() => {
+            const error = new Error(
+                "GitHub Marketplace timed out after 20 seconds while " +
+                connectionPhase + ". Verify api.github.com:443 access and the HTTPS proxy configuration."
+            );
+            logDiagnostic(error.message);
+            finish(error);
+            request?.destroy();
+        }, Math.max(1, timeoutMs));
+
+        const finish = (error?: Error, response?: HttpResponseData): void => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            agent?.destroy();
+            if (error) reject(error);
+            else if (response) resolve(response);
+            else reject(new Error("HTTPS transport returned no response."));
+        };
+
+        try {
+            request = https.request(target, {
+                method: "GET",
+                headers,
+                ...(agent ? { agent } : {})
+            }, response => {
+                connectionPhase = "receiving HTTP response";
+                const statusCode = response.statusCode ?? 0;
+                const location = response.headers.location;
+                logDiagnostic("GitHub response: HTTP " + statusCode + " from " + target.hostname + ".");
+
+                response.on("data", (chunk: Buffer | string) => {
+                    if (settled) return;
+                    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                    receivedSize += buffer.length;
+                    if (receivedSize > MAX_RESPONSE_BYTES) {
+                        response.destroy(new Error("GitHub Marketplace response exceeds 64 MB."));
+                        finish(new Error("GitHub Marketplace response exceeds 64 MB."));
+                        return;
+                    }
+                    chunks.push(buffer);
+                });
+
+                response.on("end", () => finish(undefined, {
+                    statusCode,
+                    location,
+                    body: Buffer.concat(chunks, receivedSize)
+                }));
+                response.on("error", error => finish(error));
+            });
+
+            request.on("socket", socket => {
+                logDiagnostic("Network socket assigned for " + target.hostname + ".");
+                socket.once("lookup", (error, address) => {
+                    if (error) {
+                        connectionPhase = "DNS lookup failed";
+                        logDiagnostic("DNS lookup failed: " + error.message);
+                    } else {
+                        connectionPhase = "TCP connection to " + address;
+                        logDiagnostic("DNS resolved " + target.hostname + " to " + address + ".");
+                    }
+                });
+                socket.once("connect", () => {
+                    connectionPhase = "TLS handshake";
+                    logDiagnostic("TCP connection established to " + target.hostname + ".");
+                });
+                (socket as TLSSocket).once("secureConnect", () => {
+                    connectionPhase = "waiting for GitHub HTTP response";
+                    logDiagnostic("TLS handshake completed for " + target.hostname + ".");
+                });
+            });
+            request.on("finish", () => logDiagnostic("HTTPS request headers sent to " + target.hostname + "."));
+            request.on("error", error => finish(error));
+            request.end();
+        } catch (error) {
+            finish(error instanceof Error ? error : new Error(String(error)));
+        }
+    });
 }
 
 async function requestGitHubBuffer(
@@ -243,38 +525,21 @@ async function requestGitHubBuffer(
         throw new Error("GitHub Marketplace operation exceeded the 20-second time limit.");
     }
 
-    return new Promise<Buffer>((resolve, reject) => {
-        let settled = false;
-        let receivedSize = 0;
-        let connectionPhase = "creating HTTPS request";
-        const chunks: Buffer[] = [];
-        let request: ClientRequest | undefined;
-        let agent: https.Agent | undefined;
-        const timeout = setTimeout(() => {
-            const message = "GitHub Marketplace timed out after 20 seconds while " +
-                connectionPhase + ". Verify api.github.com:443 access and the VS Code proxy configuration.";
-            logDiagnostic(message);
-            finish(new Error(message));
-            request?.destroy();
-            agent?.destroy();
-        }, remaining);
-
-        const finish = (error?: Error, body?: Buffer): void => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timeout);
-            agent?.destroy();
-            if (error) {
-                logDiagnostic("GitHub request failed after " + (Date.now() - startedAt) +
-                    " ms: " + error.message);
-                reject(error);
-            } else {
-                logDiagnostic("GitHub request completed in " + (Date.now() - startedAt) +
-                    " ms (" + (body?.length ?? 0) + " bytes).");
-                resolve(body ?? Buffer.alloc(0));
-            }
-        };
-
+    let response: HttpResponseData;
+    if (process.platform === "win32") {
+        const proxyUrl = configuredProxyUrl();
+        logDiagnostic(proxyUrl
+            ? "Network transport: Windows .NET HTTP with the configured proxy."
+            : "Network transport: Windows .NET HTTP with Windows system proxy/PAC discovery.");
+        response = await requestWithWindowsSystemProxy(
+            target,
+            accept,
+            accessToken,
+            proxyUrl,
+            remaining
+        );
+    } else {
+        const proxyUrl = configuredProxyUrl();
         const headers: Record<string, string> = {
             "Accept": accept,
             "User-Agent": "ESP-Native-VSCode",
@@ -284,114 +549,40 @@ async function requestGitHubBuffer(
             headers.Authorization = "Bearer " + accessToken;
             headers["X-GitHub-Api-Version"] = "2022-11-28";
         }
+        response = await requestWithNodeHttps(target, headers, remaining, proxyUrl);
+    }
 
-        try {
-            agent = getProxyAgent();
-            connectionPhase = "waiting for DNS/socket connection";
-            request = https.request(target, {
-                method: "GET",
-                headers,
-                ...(agent ? { agent } : {})
-            }, response => {
-                connectionPhase = "receiving HTTP response";
-                const status = response.statusCode ?? 0;
-                logDiagnostic("GitHub response: HTTP " + status + " from " + target.hostname + ".");
-
-                if (status >= 300 && status < 400) {
-                    const location = response.headers.location;
-                    response.resume();
-                    if (!location) {
-                        finish(new Error("GitHub redirect did not include a Location header."));
-                        return;
-                    }
-
-                    let redirected: URL;
-                    try {
-                        redirected = normalizeGitHubUrl(new URL(location, target).toString());
-                        if (
-                            (authenticated && redirected.hostname !== "api.github.com") ||
-                            (!authenticated && redirected.hostname !== "raw.githubusercontent.com")
-                        ) {
-                            throw new Error("GitHub redirect changed to an unapproved host.");
-                        }
-                    } catch (error) {
-                        finish(error instanceof Error ? error : new Error(String(error)));
-                        return;
-                    }
-
-                    settled = true;
-                    clearTimeout(timeout);
-                    agent?.destroy();
-                    void requestGitHubBuffer(
-                        redirected.toString(),
-                        accept,
-                        authenticated,
-                        redirects + 1,
-                        deadline
-                    ).then(resolve, reject);
-                    return;
-                }
-
-                response.on("data", (chunk: Buffer | string) => {
-                    if (settled) return;
-                    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-                    receivedSize += buffer.length;
-                    if (receivedSize > 64 * 1024 * 1024) {
-                        response.destroy(new Error("GitHub Marketplace response exceeds 64 MB."));
-                        finish(new Error("GitHub Marketplace response exceeds 64 MB."));
-                        return;
-                    }
-                    chunks.push(buffer);
-                });
-
-                response.on("end", () => {
-                    const body = Buffer.concat(chunks, receivedSize);
-                    if (status !== 200) {
-                        finish(authenticated
-                            ? githubPrivateRepositoryError(status, target.pathname)
-                            : new Error("Official GitHub source request failed (HTTP " + status + "): " + target.pathname)
-                        );
-                        return;
-                    }
-                    finish(undefined, body);
-                });
-
-                response.on("error", error => finish(error));
-            });
-
-            request.on("socket", socket => {
-                connectionPhase = "DNS lookup/socket assignment";
-                logDiagnostic("Network socket assigned for " + target.hostname + ".");
-                socket.once("lookup", (error, address) => {
-                    if (error) {
-                        connectionPhase = "DNS lookup failed";
-                        logDiagnostic("DNS lookup failed: " + error.message);
-                    } else {
-                        connectionPhase = "TCP connection to " + address;
-                        logDiagnostic("DNS resolved " + target.hostname + " to " + address + ".");
-                    }
-                });
-                socket.once("connect", () => {
-                    connectionPhase = "TLS handshake";
-                    logDiagnostic("TCP connection established to " + target.hostname + ".");
-                });
-                (socket as TLSSocket).once("secureConnect", () => {
-                    connectionPhase = "waiting for GitHub HTTP response";
-                    logDiagnostic("TLS handshake completed for " + target.hostname + ".");
-                });
-            });
-            request.on("finish", () => {
-                if (connectionPhase === "waiting for DNS/socket connection") {
-                    connectionPhase = "waiting for socket activity";
-                }
-                logDiagnostic("HTTPS request headers sent to " + target.hostname + ".");
-            });
-            request.on("error", (error: Error) => finish(error));
-            request.end();
-        } catch (error) {
-            finish(error instanceof Error ? error : new Error(String(error)));
+    if (response.statusCode >= 300 && response.statusCode < 400) {
+        if (!response.location) {
+            throw new Error("GitHub redirect did not include a Location header.");
         }
-    });
+
+        const redirected = normalizeGitHubUrl(new URL(response.location, target).toString());
+        if (
+            (authenticated && redirected.hostname !== "api.github.com") ||
+            (!authenticated && redirected.hostname !== "raw.githubusercontent.com")
+        ) {
+            throw new Error("GitHub redirect changed to an unapproved host.");
+        }
+        logDiagnostic("Following approved GitHub redirect to " + redirected.hostname + ".");
+        return requestGitHubBuffer(
+            redirected.toString(),
+            accept,
+            authenticated,
+            redirects + 1,
+            deadline
+        );
+    }
+
+    if (response.statusCode !== 200) {
+        throw authenticated
+            ? githubPrivateRepositoryError(response.statusCode, target.pathname)
+            : new Error("Official GitHub source request failed (HTTP " + response.statusCode + "): " + target.pathname);
+    }
+
+    logDiagnostic("GitHub request completed in " + (Date.now() - startedAt) +
+        " ms (" + response.body.length + " bytes).");
+    return response.body;
 }
 
 export function requestGitHubApi(url: string, accept: string): Promise<Buffer> {
