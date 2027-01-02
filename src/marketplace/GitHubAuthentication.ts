@@ -1,4 +1,5 @@
 import * as https from "node:https";
+import type { ClientRequest } from "node:http";
 import * as vscode from "vscode";
 
 /**
@@ -120,7 +121,7 @@ async function requestGitHubBuffer(
         let settled = false;
         let receivedSize = 0;
         const chunks: Buffer[] = [];
-        let request: https.ClientRequest | undefined;
+        let request: ClientRequest | undefined;
         const timeout = setTimeout(() => {
             request?.destroy(new Error("GitHub Marketplace request timed out."));
         }, 20000);
@@ -209,7 +210,7 @@ async function requestGitHubBuffer(
             response.on("error", error => finish(error));
         });
 
-        request.on("error", error => finish(error));
+        request.on("error", (error: Error) => finish(error));
         request.end();
     });
 }
