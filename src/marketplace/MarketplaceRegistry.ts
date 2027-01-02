@@ -1,3 +1,5 @@
+import { getGitHubAccessToken, githubPrivateRepositoryError } from "./GitHubAuthentication";
+
 export interface MarketplaceVersionPolicy {
     readonly allowedVersions: readonly string[];
     readonly deniedVersions: readonly string[];
@@ -43,7 +45,6 @@ export interface MarketplaceRegistrySnapshot {
 
 const REPOSITORY = "YFAs/EspNative";
 const API_ROOT = "https://api.github.com";
-const RAW_ROOT = "https://raw.githubusercontent.com";
 
 function asRecord(value: unknown): Record<string, unknown> {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -168,15 +169,26 @@ function validateRegistry(value: unknown): MarketplaceRegistry {
 }
 
 export async function loadMarketplaceRegistry(): Promise<MarketplaceRegistrySnapshot> {
+    const token = await getGitHubAccessToken();
+    const headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + token,
+        "User-Agent": "ESP-Native-VSCode",
+        "X-GitHub-Api-Version": "2022-11-28"
+    };
+
     const apiResponse = await fetch(API_ROOT + "/repos/" + REPOSITORY + "/commits/main", {
-        headers: {
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "ESP-Native-VSCode"
-        },
+        headers,
         signal: AbortSignal.timeout(20000)
     });
-    if (!apiResponse.ok || new URL(apiResponse.url).hostname !== "api.github.com") {
-        throw new Error("Could not resolve the official ESP Native Marketplace commit.");
+    if (new URL(apiResponse.url).hostname !== "api.github.com") {
+        throw new Error("GitHub Marketplace commit lookup was redirected to an untrusted host.");
+    }
+    if (!apiResponse.ok) {
+        throw githubPrivateRepositoryError(
+            apiResponse.status,
+            "the YFAs/EspNative main branch"
+        );
     }
 
     const commitData = asRecord(await apiResponse.json());
@@ -184,16 +196,32 @@ export async function loadMarketplaceRegistry(): Promise<MarketplaceRegistrySnap
         throw new Error("GitHub returned an invalid Marketplace commit SHA.");
     }
 
-    const rawUrl = RAW_ROOT + "/" + REPOSITORY + "/" + commitData.sha + "/marketplace/catalog.json";
-    const rawResponse = await fetch(rawUrl, {
-        headers: { "User-Agent": "ESP-Native-VSCode" },
+    // Use the authenticated Contents API rather than raw.githubusercontent.com.
+    // This is required for private repositories and pins the catalog to the
+    // immutable commit resolved above.
+    const catalogUrl = API_ROOT + "/repos/" + REPOSITORY +
+        "/contents/marketplace/catalog.json?ref=" + encodeURIComponent(commitData.sha);
+    const catalogResponse = await fetch(catalogUrl, {
+        headers: {
+            ...headers,
+            "Accept": "application/vnd.github.raw"
+        },
         signal: AbortSignal.timeout(20000)
     });
-    if (!rawResponse.ok || new URL(rawResponse.url).hostname !== "raw.githubusercontent.com") {
-        throw new Error("Could not load the pinned ESP Native Marketplace catalog.");
+    if (new URL(catalogResponse.url).hostname !== "api.github.com") {
+        throw new Error("GitHub Marketplace catalog was redirected to an untrusted host.");
+    }
+    if (!catalogResponse.ok) {
+        throw githubPrivateRepositoryError(
+            catalogResponse.status,
+            "marketplace/catalog.json"
+        );
     }
 
-    const content = await rawResponse.text();
+    const content = await catalogResponse.text();
+    if (!content.trim().startsWith("{")) {
+        throw new Error("GitHub did not return the raw Marketplace catalog JSON.");
+    }
     const registry = validateRegistry(JSON.parse(content));
 
     return { commit: commitData.sha, registry };
