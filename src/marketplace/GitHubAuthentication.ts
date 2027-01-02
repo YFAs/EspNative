@@ -147,7 +147,8 @@ export async function requestGitHubApi(
                     return;
                 }
 
-                finish();
+                settled = true;
+                clearTimeout(timeout);
                 void requestGitHubApi(redirected.toString(), accept, redirects + 1)
                     .then(resolve, reject);
                 return;
