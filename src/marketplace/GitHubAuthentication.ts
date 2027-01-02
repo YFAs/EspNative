@@ -220,9 +220,10 @@ function requestWithWindowsSystemProxy(
     timeoutMs: number
 ): Promise<HttpResponseData> {
     const script = String.raw`
-[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+Add-Type -AssemblyName System.Net.Http
 $handler = $null
 $client = $null
 $request = $null
