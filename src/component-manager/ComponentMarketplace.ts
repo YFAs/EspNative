@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { connect as tlsConnect } from "node:tls";
 import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { loadMarketplaceRegistry } from "../marketplace/MarketplaceRegistry";
+import { getGitHubAccessToken, githubPrivateRepositoryError } from "../marketplace/GitHubAuthentication";
 
 export interface ComponentDependency {
     name: string;
@@ -1227,7 +1228,7 @@ public async getCatalog(): Promise<CatalogComponent[]> {
         return (await this.requestBuffer(url)).toString("utf8");
     }
 
-private requestBuffer(url: string, redirects = 0): Promise<Buffer> {
+private async requestBuffer(url: string, redirects = 0): Promise<Buffer> {
     if (redirects > 5) {
         return Promise.reject(
             new Error("Marketplace exceeded the redirect limit.")
@@ -1244,14 +1245,41 @@ private requestBuffer(url: string, redirects = 0): Promise<Buffer> {
         );
     }
 
-    if (
-        target.protocol !== "https:" ||
-        !["api.github.com", "raw.githubusercontent.com"].includes(target.hostname)
-    ) {
-        return Promise.reject(
-            new Error("Marketplace request URL is not an approved GitHub HTTPS endpoint.")
+    if (target.protocol !== "https:") {
+        throw new Error("Marketplace request URL is not an approved GitHub HTTPS endpoint.");
+    }
+
+    // Convert pinned raw.githubusercontent.com URLs to the authenticated
+    // GitHub Contents API. Anonymous raw URLs cannot read this private repo.
+    if (target.hostname === "raw.githubusercontent.com") {
+        let segments: string[];
+        try {
+            segments = target.pathname.split("/").filter(Boolean).map(decodeURIComponent);
+        } catch {
+            throw new Error("Marketplace URL contains invalid path encoding.");
+        }
+        if (
+            segments.length < 4 ||
+            segments[0] !== "YFAs" ||
+            segments[1] !== "EspNative" ||
+            !/^[a-f0-9]{40}$/i.test(segments[2])
+        ) {
+            throw new Error("Marketplace raw URL is not a pinned YFAs/EspNative repository file.");
+        }
+
+        const commit = segments[2];
+        const filePath = segments.slice(3).map(encodeURIComponent).join("/");
+        target = new URL(
+            "https://api.github.com/repos/" + REPOSITORY +
+            "/contents/" + filePath + "?ref=" + encodeURIComponent(commit)
         );
     }
+
+    if (target.hostname !== "api.github.com") {
+        throw new Error("Marketplace request host is not an approved GitHub API endpoint.");
+    }
+
+    const accessToken = await getGitHubAccessToken();
 
     return new Promise((resolve, reject) => {
         let settled = false;
@@ -1309,7 +1337,9 @@ private requestBuffer(url: string, redirects = 0): Promise<Buffer> {
                         `GET ${requestPath} HTTP/1.1\r\n` +
                         `Host: ${target.host}\r\n` +
                         `User-Agent: ESP-Native-VSCode\r\n` +
-                        `Accept: application/vnd.github+json\r\n` +
+                        `Authorization: Bearer ${accessToken}\r\n` +
+                        `Accept: application/vnd.github.raw\r\n` +
+                        `X-GitHub-Api-Version: 2022-11-28\r\n` +
                         `Accept-Encoding: identity\r\n` +
                         `Connection: close\r\n\r\n`;
 
@@ -1432,8 +1462,14 @@ private requestBuffer(url: string, redirects = 0): Promise<Buffer> {
                     }
 
                     if (status !== 200) {
+                        if (status === 401 || status === 403 || status === 404) {
+                            throw githubPrivateRepositoryError(
+                                status,
+                                target.pathname
+                            );
+                        }
                         throw new Error(
-                            `Marketplace HTTP error ${status}: ${target.href}`
+                            `Marketplace HTTP error ${status}: ${target.pathname}`
                         );
                     }
 
