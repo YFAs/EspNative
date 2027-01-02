@@ -2,6 +2,10 @@
 
 The ESP Native Marketplace is the single native VS Code view for both ESP-IDF project components and host development tools. Open **Marketplace** in the ESP Native Activity Bar. The view contains catalog actions and an inventory of installed versions.
 
+## Access to the private catalog
+
+The central catalog and component packages are stored in the private `YFAs/EspNative` GitHub repository. The first Marketplace request asks VS Code's built-in GitHub authentication provider for repository access. Sign in with a GitHub account that has at least read access to that repository and approve the requested `repo` scope. ESP Native keeps the access token in memory only and does not write it to workspace settings or project files. If access is denied, the Marketplace reports the HTTP status and suggests checking repository permissions or organization SSO authorization.
+
 ## Repository-controlled catalog
 
 The central policy file is `marketplace/catalog.json` in `YFAs/EspNative`. It selects the component registry and controls the official versions shown for ESP-IDF SDK, Python runtime, and ESP-IDF-managed tools.
