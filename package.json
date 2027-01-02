@@ -66,6 +66,10 @@
         "title": "%espNative.command.browseEnvironmentTools%"
       },
       {
+        "command": "espNative.manageEnvironmentVersions",
+        "title": "%espNative.command.manageEnvironmentVersions%"
+      },
+      {
         "command": "espNative.setupRustEnvironment",
         "title": "%espNative.command.setupRustEnvironment%"
       },
