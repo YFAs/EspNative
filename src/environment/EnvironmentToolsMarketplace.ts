@@ -42,6 +42,11 @@ interface PythonVersionChoice {
     readonly sha256: string;
 }
 
+// Cache the large official release feed and share concurrent requests across marketplace views.
+const ESP_IDF_RELEASE_CACHE_TTL_MS = 5 * 60_000;
+let cachedEspIdfReleases: { readonly expiresAt: number; readonly releases: EspIdfRelease[] } | undefined;
+let espIdfReleaseRequest: Promise<EspIdfRelease[]> | undefined;
+
 export interface InstalledEnvironmentItem {
     readonly category: "ESP-IDF SDK" | "Python Runtime" | "ESP-IDF Tool";
     readonly name: string;
@@ -257,19 +262,36 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         const releases = await this.runProgress(
             vscode.l10n.t("Loading official ESP-IDF releases"),
             async () => {
-                const data = await this.fetchJson("https://api.github.com/repos/espressif/esp-idf/releases?per_page=100");
-                if (!Array.isArray(data)) throw new Error("Unexpected ESP-IDF release metadata.");
-                return (data as EspIdfRelease[]).filter(item => {
-                    if (
-                        !item || typeof item.tag_name !== "string" ||
-                        !/^v\d+\.\d+\.\d+$/.test(item.tag_name) ||
-                        item.draft === true || item.prerelease === true
-                    ) return false;
-                    return isVersionAllowed(
-                        item.tag_name.replace(/^v/, ""),
-                        registry.environment.espIdf
+                const now = Date.now();
+                if (cachedEspIdfReleases && cachedEspIdfReleases.expiresAt > now) {
+                    this.output.appendLine("[ENVIRONMENT MARKETPLACE] Reusing cached ESP-IDF release metadata.");
+                    return cachedEspIdfReleases.releases.filter(item =>
+                        isVersionAllowed(item.tag_name.replace(/^v/, ""), registry.environment.espIdf)
                     );
-                });
+                }
+                if (!espIdfReleaseRequest) {
+                    const pending = (async () => {
+                        const data = await this.fetchJson("https://api.github.com/repos/espressif/esp-idf/releases?per_page=30");
+                        if (!Array.isArray(data)) throw new Error("Unexpected ESP-IDF release metadata.");
+                        return (data as EspIdfRelease[]).filter(item =>
+                            item && typeof item.tag_name === "string" &&
+                            /^v\d+\.\d+\.\d+$/.test(item.tag_name) &&
+                            item.draft !== true && item.prerelease !== true
+                        );
+                    })();
+                    espIdfReleaseRequest = pending;
+                    pending.then(
+                        value => {
+                            cachedEspIdfReleases = { releases: value, expiresAt: Date.now() + ESP_IDF_RELEASE_CACHE_TTL_MS };
+                            if (espIdfReleaseRequest === pending) espIdfReleaseRequest = undefined;
+                        },
+                        () => { if (espIdfReleaseRequest === pending) espIdfReleaseRequest = undefined; }
+                    );
+                }
+                const allReleases = await espIdfReleaseRequest;
+                return allReleases.filter(item =>
+                    isVersionAllowed(item.tag_name.replace(/^v/, ""), registry.environment.espIdf)
+                );
             }
         );
         if (releases.length === 0) throw new Error(vscode.l10n.t("No stable ESP-IDF releases were returned."));
@@ -450,6 +472,7 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
 
     private async findPythonManager(): Promise<{ command: string; versions: PythonVersionChoice[] }> {
         const commands = process.platform === "win32" ? ["pymanager", "py"] : [];
+        const diagnostics: string[] = [];
         for (const command of commands) {
             const result = await this.runner.run({
                 command,
@@ -457,12 +480,24 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
                 cwd: process.env.USERPROFILE ?? process.cwd(),
                 env: { ...process.env },
                 maxOutputCharacters: 200_000
-            }).catch(() => undefined);
-            if (!result || result.exitCode !== 0) continue;
+            }).catch(error => {
+                diagnostics.push(command + ": " + (error instanceof Error ? error.message : String(error)));
+                return undefined;
+            });
+            if (!result) continue;
+            if (result.exitCode !== 0) {
+                diagnostics.push(command + " exited " + result.exitCode + (result.stderr.trim() ? ": " + result.stderr.trim().slice(0, 500) : ""));
+                continue;
+            }
             const versions = this.parsePythonVersions(result.stdout);
-            if (versions.length > 0) return { command, versions };
+            if (versions.length > 0) {
+                this.output.appendLine("[ENVIRONMENT MARKETPLACE] Python Install Manager resolved as '" + command + "'; " + versions.length + " verified feed entries found.");
+                return { command, versions };
+            }
+            diagnostics.push(command + " returned JSON with no supported version/SHA-256 entries (" + result.stdout.slice(0, 700).replace(/\s+/g, " ") + ")");
         }
-        throw new Error(vscode.l10n.t("Python Install Manager was not found or did not provide an online version list. Install the official Python Install Manager, then restart VS Code."));
+        const detail = diagnostics.length ? " Diagnostics: " + diagnostics.join(" | ") : "";
+        throw new Error(vscode.l10n.t("Python Install Manager was not found or did not provide a compatible online version list. Install/update the official Python Install Manager, then restart VS Code.") + detail);
     }
 
     private parsePythonVersions(text: string): PythonVersionChoice[] {
@@ -471,7 +506,15 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         const root = typeof parsed === "object" && parsed !== null
             ? parsed as Record<string, unknown>
             : undefined;
-        const versions = Array.isArray(root?.versions) ? root.versions : [];
+        const versions = Array.isArray(parsed)
+            ? parsed
+            : Array.isArray(root?.versions)
+                ? root.versions
+                : Array.isArray(root?.results)
+                    ? root.results
+                    : Array.isArray(root?.installations)
+                        ? root.installations
+                        : [];
         const found = new Map<string, PythonVersionChoice>();
 
         for (const value of versions) {
@@ -493,7 +536,14 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
             const hash = typeof record.hash === "object" && record.hash !== null
                 ? record.hash as Record<string, unknown>
                 : {};
-            const sha256 = typeof hash.sha256 === "string" ? hash.sha256.toLowerCase() : "";
+            const sha256Value = typeof hash.sha256 === "string"
+                ? hash.sha256
+                : typeof record.sha256 === "string"
+                    ? record.sha256
+                    : typeof record["sha-256"] === "string"
+                        ? record["sha-256"]
+                        : "";
+            const sha256 = sha256Value.toLowerCase();
 
             // Only publish packages with an upstream SHA-256 digest. PyManager
             // will resolve this exact feed entry by ID and verify the archive.
