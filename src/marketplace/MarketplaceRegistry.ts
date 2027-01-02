@@ -1,4 +1,4 @@
-import { getGitHubAccessToken, githubPrivateRepositoryError } from "./GitHubAuthentication";
+import { requestGitHubApi } from "./GitHubAuthentication";
 
 export interface MarketplaceVersionPolicy {
     readonly allowedVersions: readonly string[];
@@ -169,56 +169,25 @@ function validateRegistry(value: unknown): MarketplaceRegistry {
 }
 
 export async function loadMarketplaceRegistry(): Promise<MarketplaceRegistrySnapshot> {
-    const token = await getGitHubAccessToken();
-    const headers = {
-        "Accept": "application/vnd.github+json",
-        "Authorization": "Bearer " + token,
-        "User-Agent": "ESP-Native-VSCode",
-        "X-GitHub-Api-Version": "2022-11-28"
-    };
-
-    const apiResponse = await fetch(API_ROOT + "/repos/" + REPOSITORY + "/commits/main", {
-        headers,
-        signal: AbortSignal.timeout(20000)
-    });
-    if (new URL(apiResponse.url).hostname !== "api.github.com") {
-        throw new Error("GitHub Marketplace commit lookup was redirected to an untrusted host.");
-    }
-    if (!apiResponse.ok) {
-        throw githubPrivateRepositoryError(
-            apiResponse.status,
-            "the YFAs/EspNative main branch"
-        );
-    }
-
-    const commitData = asRecord(await apiResponse.json());
+    const commitBytes = await requestGitHubApi(
+        API_ROOT + "/repos/" + REPOSITORY + "/commits/main",
+        "application/vnd.github+json"
+    );
+    const commitData = asRecord(JSON.parse(commitBytes.toString("utf8")));
     if (typeof commitData.sha !== "string" || !/^[a-f0-9]{40}$/i.test(commitData.sha)) {
         throw new Error("GitHub returned an invalid Marketplace commit SHA.");
     }
 
-    // Use the authenticated Contents API rather than raw.githubusercontent.com.
-    // This is required for private repositories and pins the catalog to the
-    // immutable commit resolved above.
+    // Fetch the catalog from the authenticated Contents API, pinned to the
+    // immutable commit. The HTTPS client avoids Extension Host fetch/proxy
+    // behavior that can leave the progress notification waiting indefinitely.
     const catalogUrl = API_ROOT + "/repos/" + REPOSITORY +
         "/contents/marketplace/catalog.json?ref=" + encodeURIComponent(commitData.sha);
-    const catalogResponse = await fetch(catalogUrl, {
-        headers: {
-            ...headers,
-            "Accept": "application/vnd.github.raw"
-        },
-        signal: AbortSignal.timeout(20000)
-    });
-    if (new URL(catalogResponse.url).hostname !== "api.github.com") {
-        throw new Error("GitHub Marketplace catalog was redirected to an untrusted host.");
-    }
-    if (!catalogResponse.ok) {
-        throw githubPrivateRepositoryError(
-            catalogResponse.status,
-            "marketplace/catalog.json"
-        );
-    }
-
-    const content = await catalogResponse.text();
+    const catalogBytes = await requestGitHubApi(
+        catalogUrl,
+        "application/vnd.github.raw"
+    );
+    const content = catalogBytes.toString("utf8");
     if (!content.trim().startsWith("{")) {
         throw new Error("GitHub did not return the raw Marketplace catalog JSON.");
     }
