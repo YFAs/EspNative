@@ -271,7 +271,7 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
                 }
                 if (!espIdfReleaseRequest) {
                     const pending = (async () => {
-                        const data = await this.fetchJson("https://api.github.com/repos/espressif/esp-idf/releases?per_page=30");
+                        const data = await this.fetchJson("https://api.github.com/repos/espressif/esp-idf/releases?per_page=100");
                         if (!Array.isArray(data)) throw new Error("Unexpected ESP-IDF release metadata.");
                         return (data as EspIdfRelease[]).filter(item =>
                             item && typeof item.tag_name === "string" &&
