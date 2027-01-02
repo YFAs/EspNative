@@ -27,3 +27,5 @@ jobs:
         run: npm ci
       - name: Compile extension
         run: npm run compile
+      - name: Run Build Intelligence tests
+        run: node --test tests/*.test.cjs

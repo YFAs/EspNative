@@ -85,3 +85,17 @@ test("build cache analyzer counts files and recognizes Ninja metadata", async ()
         await fs.rm(directory, { recursive: true, force: true });
     }
 });
+
+test("adaptive profile increases no more than one job and respects CPU bounds", () => {
+    const scheduler = new AdaptiveBuildScheduler();
+    const baseline = scheduler.calculate();
+    const adapted = scheduler.calculate({
+        sampleCount: 5,
+        averageCpuPercent: 20,
+        minimumAvailableMemoryRatio: 0.50,
+        memoryFailureCount: 0
+    });
+    assert.ok(adapted.jobs <= baseline.jobs + 1);
+    assert.ok(adapted.jobs <= Math.min(64, os.cpus().length));
+    assert.ok(adapted.jobs >= 1);
+});

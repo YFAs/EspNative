@@ -111,11 +111,13 @@ export class AdaptiveBuildScheduler {
                 } else if (
                     profile.averageCpuPercent < 55 &&
                     profile.minimumAvailableMemoryRatio > 0.30 &&
-                    jobs < cpuLimit &&
-                    jobs < safeMemoryJobLimit
+                    snapshot.freeMemoryBytes / Math.max(1, snapshot.totalMemoryBytes) > 0.30 &&
+                    jobs < cpuLimit
                 ) {
-                    jobs++;
-                    reason = "Adaptive increase from sustained CPU and RAM headroom";
+                    jobs = Math.min(cpuLimit, safeMemoryJobLimit + 1, jobs + 1);
+                    reason = jobs > initialJobs
+                        ? "Adaptive increase by one from sustained CPU and RAM headroom"
+                        : "Adaptive profile retained the resource-based allocation";
                 } else {
                     reason = "Adaptive profile retained the resource-based allocation";
                 }
