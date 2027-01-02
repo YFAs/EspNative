@@ -173,19 +173,17 @@ function validateRegistry(value: unknown): MarketplaceRegistry {
     };
 }
 
-async function fetchMarketplaceRegistry(): Promise<MarketplaceRegistrySnapshot> {
+async function fetchRegistryAtRef(ref: string): Promise<MarketplaceRegistrySnapshot> {
     const commitBytes = await requestGitHubApi(
-        API_ROOT + "/repos/" + REPOSITORY + "/commits/main",
+        API_ROOT + "/repos/" + REPOSITORY + "/commits/" + encodeURIComponent(ref),
         "application/vnd.github+json"
     );
     const commitData = asRecord(JSON.parse(commitBytes.toString("utf8")));
     if (typeof commitData.sha !== "string" || !/^[a-f0-9]{40}$/i.test(commitData.sha)) {
-        throw new Error("GitHub returned an invalid Marketplace commit SHA.");
+        throw new Error("GitHub returned an invalid Marketplace commit SHA for ref " + ref + ".");
     }
 
-    // Fetch the catalog from the authenticated Contents API, pinned to the
-    // immutable commit. The HTTPS client applies one deadline across both
-    // authentication and network I/O, so progress cannot remain pending forever.
+    // Pin the catalog read to the exact commit resolved above.
     const catalogUrl = API_ROOT + "/repos/" + REPOSITORY +
         "/contents/marketplace/catalog.json?ref=" + encodeURIComponent(commitData.sha);
     const catalogBytes = await requestGitHubApi(
@@ -196,9 +194,37 @@ async function fetchMarketplaceRegistry(): Promise<MarketplaceRegistrySnapshot> 
     if (!content.trim().startsWith("{")) {
         throw new Error("GitHub did not return the raw Marketplace catalog JSON.");
     }
-    const registry = validateRegistry(JSON.parse(content));
 
-    return { commit: commitData.sha, registry };
+    return {
+        commit: commitData.sha,
+        registry: validateRegistry(JSON.parse(content))
+    };
+}
+
+async function fetchMarketplaceRegistry(): Promise<MarketplaceRegistrySnapshot> {
+    try {
+        return await fetchRegistryAtRef("main");
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        // PR #6 is intentionally kept unmerged while the user validates the
+        // extension. Its catalog therefore exists on the feature branch but
+        // not yet on main. Fall back only for a missing catalog path; never
+        // hide authentication, network, or other API failures.
+        if (!detail.includes("HTTP 404") ||
+            !detail.includes("/contents/marketplace/catalog.json")) {
+            throw error;
+        }
+
+        const previewRef = "feature/unified-marketplace-integrity";
+        logMarketplaceFallback(previewRef);
+        return fetchRegistryAtRef(previewRef);
+    }
+}
+
+function logMarketplaceFallback(ref: string): void {
+    // The logger is registered by GitHubAuthentication; use its diagnostic
+    // surface through the exported request helper's adjacent module logger.
+    console.warn("[GITHUB] Main does not contain marketplace/catalog.json yet; retrying catalog on " + ref + ".");
 }
 
 /**
