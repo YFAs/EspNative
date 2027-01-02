@@ -52,6 +52,7 @@ export interface InstalledEnvironmentItem {
 export class EnvironmentToolsMarketplace implements vscode.Disposable {
     private readonly pythonManager: PythonManager;
     private readonly command: vscode.Disposable;
+    private readonly manageVersionsCommand: vscode.Disposable;
 
     public constructor(
         private readonly runner: ProcessRunner,
@@ -60,10 +61,22 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         private readonly output: vscode.OutputChannel
     ) {
         this.pythonManager = new PythonManager(runner);
+        const runBrowse = (category?: string, toolName?: string): Promise<void> => {
+            this.output.appendLine(
+                "[ENVIRONMENT MARKETPLACE] Requested category=" +
+                (category ?? "picker") + ", tool=" + (toolName ?? "all") + "."
+            );
+            return this.browse(category, toolName).catch(error => {
+                this.showError(error);
+            });
+        };
         this.command = vscode.commands.registerCommand(
             "espNative.browseEnvironmentTools",
-            (category?: string, toolName?: string) =>
-                this.browse(category, toolName).catch(error => this.showError(error))
+            (category?: string, toolName?: string) => runBrowse(category, toolName)
+        );
+        this.manageVersionsCommand = vscode.commands.registerCommand(
+            "espNative.manageEnvironmentVersions",
+            (category?: string, toolName?: string) => runBrowse(category, toolName)
         );
     }
 
@@ -210,7 +223,17 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
     }
 
     private async browse(category?: string, toolName?: string): Promise<void> {
-        const snapshot = await loadMarketplaceRegistry();
+        const snapshot = await vscode.window.withProgress(
+            {
+                location: vscode.ProgressLocation.Notification,
+                title: vscode.l10n.t("Loading unified ESP Native Marketplace catalog"),
+                cancellable: false
+            },
+            () => loadMarketplaceRegistry()
+        );
+        this.output.appendLine(
+            "[ENVIRONMENT MARKETPLACE] Loaded catalog commit " + snapshot.commit + "."
+        );
         const availableCategories = [
             { label: "ESP-IDF SDK", description: vscode.l10n.t("Install another official ESP-IDF release side by side."), value: "idf" },
             { label: "Python Runtime", description: vscode.l10n.t("Install and select a Python version for ESP-IDF."), value: "python" },
@@ -758,5 +781,6 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
 
     public dispose(): void {
         this.command.dispose();
+        this.manageVersionsCommand.dispose();
     }
 }
