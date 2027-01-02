@@ -37,12 +37,15 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string)
 }
 
 async function requestGitHubSession(deadline: number): Promise<string> {
-    if (!authenticationRequest) {
+    let pending = authenticationRequest;
+    if (!pending) {
         logDiagnostic("GitHub authentication: requesting VS Code GitHub session.");
-        const pending = vscode.authentication.getSession(
-            "github",
-            ["repo"],
-            { createIfNone: true }
+        const created: Promise<string> = Promise.resolve(
+            vscode.authentication.getSession(
+                "github",
+                ["repo"],
+                { createIfNone: true }
+            )
         ).then(session => {
             if (!session?.accessToken) {
                 throw new Error("VS Code did not return a GitHub access token.");
@@ -51,18 +54,18 @@ async function requestGitHubSession(deadline: number): Promise<string> {
             return session.accessToken;
         });
 
-        authenticationRequest = pending;
-        pending.then(
+        authenticationRequest = created;
+        pending = created;
+        created.then(
             () => {
-                if (authenticationRequest === pending) authenticationRequest = undefined;
+                if (authenticationRequest === created) authenticationRequest = undefined;
             },
             () => {
-                if (authenticationRequest === pending) authenticationRequest = undefined;
+                if (authenticationRequest === created) authenticationRequest = undefined;
             }
         );
     }
 
-    const pending = authenticationRequest;
     try {
         return await withTimeout(
             pending,
