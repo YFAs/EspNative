@@ -1,9 +1,11 @@
 import * as https from "node:https";
 import type { ClientRequest } from "node:http";
+import type { TLSSocket } from "node:tls";
 import * as vscode from "vscode";
 
 const REQUEST_TIMEOUT_MS = 20000;
 type DiagnosticLogger = (message: string) => void;
+type ProxyAgentOptions = https.AgentOptions & { proxyEnv?: NodeJS.ProcessEnv };
 
 let diagnosticLogger: DiagnosticLogger | undefined;
 let authenticationRequest: Promise<string> | undefined;
@@ -76,7 +78,6 @@ async function requestGitHubSession(deadline: number): Promise<string> {
         if (authenticationRequest === pending &&
             error instanceof Error &&
             error.message.includes("did not finish within 20 seconds")) {
-            // Do not leave a timed-out authentication attempt blocking later retries.
             authenticationRequest = undefined;
         }
         const detail = error instanceof Error ? error.message : String(error);
@@ -87,13 +88,6 @@ async function requestGitHubSession(deadline: number): Promise<string> {
     }
 }
 
-/**
- * Retrieves a GitHub session with repository read access.
- *
- * ESP Native's Marketplace catalog is hosted in the user's private GitHub
- * repository. The token is obtained from VS Code's built-in authentication
- * provider and is never persisted by this extension.
- */
 export async function getGitHubAccessToken(): Promise<string> {
     return requestGitHubSession(Date.now() + REQUEST_TIMEOUT_MS);
 }
@@ -130,7 +124,6 @@ function normalizeGitHubUrl(value: string): URL {
             throw new Error("Marketplace URL contains invalid path encoding.");
         }
 
-        // Private ESP Native files are read through the authenticated Contents API.
         if (
             segments[0] === "YFAs" &&
             segments[1] === "EspNative" &&
@@ -144,7 +137,6 @@ function normalizeGitHubUrl(value: string): URL {
                 filePath + "?ref=" + encodeURIComponent(commit)
             );
         } else if (
-            // Public Espressif metadata is fetched directly from its original source.
             segments[0] === "espressif" &&
             segments[1] === "esp-idf" &&
             segments.length >= 4 &&
@@ -162,6 +154,64 @@ function normalizeGitHubUrl(value: string): URL {
     }
 
     return target;
+}
+
+function getProxyAgent(): https.Agent | undefined {
+    const httpSettings = vscode.workspace.getConfiguration("http");
+    const configuredProxy = httpSettings.get<string>("proxy")?.trim();
+    const proxyEnv: NodeJS.ProcessEnv = { ...process.env };
+
+    if (configuredProxy) {
+        let proxyUrl: URL;
+        try {
+            proxyUrl = new URL(
+                /^[a-z][a-z0-9+.-]*:\/\//i.test(configuredProxy)
+                    ? configuredProxy
+                    : "http://" + configuredProxy
+            );
+        } catch {
+            throw new Error("VS Code http.proxy is not a valid proxy URL.");
+        }
+        if ((proxyUrl.protocol !== "http:" && proxyUrl.protocol !== "https:") ||
+            !proxyUrl.hostname) {
+            throw new Error("VS Code http.proxy must use an HTTP or HTTPS proxy URL.");
+        }
+        if (!proxyEnv.HTTPS_PROXY && !proxyEnv.https_proxy) {
+            proxyEnv.HTTPS_PROXY = proxyUrl.toString();
+        }
+    }
+
+    const proxyValue = proxyEnv.HTTPS_PROXY || proxyEnv.https_proxy;
+    const hasProxy = Boolean(proxyValue);
+    if (!hasProxy) {
+        logDiagnostic("Network route: direct HTTPS (no HTTPS_PROXY or VS Code http.proxy configured).");
+        return undefined;
+    }
+
+    // Node's built-in proxy-aware Agent is available in Node 22.21+, 24.5+,
+    // and current releases. It keeps proxy credentials out of request headers.
+    const [major, minor] = process.versions.node.split(".").map(Number);
+    const supportsProxyAgent = major >= 25 ||
+        (major === 24 && minor >= 5) ||
+        (major === 22 && minor >= 21);
+    if (!supportsProxyAgent) {
+        throw new Error(
+            "A proxy is configured, but this Extension Host Node.js version cannot use its native HTTPS proxy support. Update VS Code or remove the obsolete proxy setting."
+        );
+    }
+
+    try {
+        const proxyUrl = new URL(proxyValue);
+        logDiagnostic("Network route: HTTPS through configured proxy " +
+            proxyUrl.hostname + ":" + (proxyUrl.port || (proxyUrl.protocol === "https:" ? "443" : "80")) + ".");
+    } catch {
+        throw new Error("HTTPS_PROXY contains an invalid proxy URL.");
+    }
+
+    return new https.Agent({
+        keepAlive: false,
+        proxyEnv
+    } as ProxyAgentOptions);
 }
 
 async function requestGitHubBuffer(
@@ -187,8 +237,6 @@ async function requestGitHubBuffer(
     logDiagnostic("GitHub request: " + target.hostname + target.pathname +
         (authenticated ? " (authenticated)." : " (public source)."));
 
-    // The deadline starts before authentication, not after it. This prevents
-    // getSession() from leaving Marketplace progress notifications pending forever.
     const accessToken = authenticated ? await requestGitHubSession(deadline) : undefined;
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
@@ -198,16 +246,24 @@ async function requestGitHubBuffer(
     return new Promise<Buffer>((resolve, reject) => {
         let settled = false;
         let receivedSize = 0;
+        let connectionPhase = "creating HTTPS request";
         const chunks: Buffer[] = [];
         let request: ClientRequest | undefined;
+        let agent: https.Agent | undefined;
         const timeout = setTimeout(() => {
-            request?.destroy(new Error("GitHub Marketplace request timed out."));
+            const message = "GitHub Marketplace timed out after 20 seconds while " +
+                connectionPhase + ". Verify api.github.com:443 access and the VS Code proxy configuration.";
+            logDiagnostic(message);
+            finish(new Error(message));
+            request?.destroy();
+            agent?.destroy();
         }, remaining);
 
         const finish = (error?: Error, body?: Buffer): void => {
             if (settled) return;
             settled = true;
             clearTimeout(timeout);
+            agent?.destroy();
             if (error) {
                 logDiagnostic("GitHub request failed after " + (Date.now() - startedAt) +
                     " ms: " + error.message);
@@ -229,85 +285,119 @@ async function requestGitHubBuffer(
             headers["X-GitHub-Api-Version"] = "2022-11-28";
         }
 
-        request = https.request(target, {
-            method: "GET",
-            headers
-        }, response => {
-            const status = response.statusCode ?? 0;
-            logDiagnostic("GitHub response: HTTP " + status + " from " + target.hostname + ".");
+        try {
+            agent = getProxyAgent();
+            connectionPhase = "waiting for DNS/socket connection";
+            request = https.request(target, {
+                method: "GET",
+                headers,
+                ...(agent ? { agent } : {})
+            }, response => {
+                connectionPhase = "receiving HTTP response";
+                const status = response.statusCode ?? 0;
+                logDiagnostic("GitHub response: HTTP " + status + " from " + target.hostname + ".");
 
-            if (status >= 300 && status < 400) {
-                const location = response.headers.location;
-                response.resume();
-                if (!location) {
-                    finish(new Error("GitHub redirect did not include a Location header."));
-                    return;
-                }
-
-                let redirected: URL;
-                try {
-                    redirected = normalizeGitHubUrl(new URL(location, target).toString());
-                    if (
-                        (authenticated && redirected.hostname !== "api.github.com") ||
-                        (!authenticated && redirected.hostname !== "raw.githubusercontent.com")
-                    ) {
-                        throw new Error("GitHub redirect changed to an unapproved host.");
+                if (status >= 300 && status < 400) {
+                    const location = response.headers.location;
+                    response.resume();
+                    if (!location) {
+                        finish(new Error("GitHub redirect did not include a Location header."));
+                        return;
                     }
-                } catch (error) {
-                    finish(error instanceof Error ? error : new Error(String(error)));
+
+                    let redirected: URL;
+                    try {
+                        redirected = normalizeGitHubUrl(new URL(location, target).toString());
+                        if (
+                            (authenticated && redirected.hostname !== "api.github.com") ||
+                            (!authenticated && redirected.hostname !== "raw.githubusercontent.com")
+                        ) {
+                            throw new Error("GitHub redirect changed to an unapproved host.");
+                        }
+                    } catch (error) {
+                        finish(error instanceof Error ? error : new Error(String(error)));
+                        return;
+                    }
+
+                    settled = true;
+                    clearTimeout(timeout);
+                    agent?.destroy();
+                    void requestGitHubBuffer(
+                        redirected.toString(),
+                        accept,
+                        authenticated,
+                        redirects + 1,
+                        deadline
+                    ).then(resolve, reject);
                     return;
                 }
 
-                settled = true;
-                clearTimeout(timeout);
-                void requestGitHubBuffer(
-                    redirected.toString(),
-                    accept,
-                    authenticated,
-                    redirects + 1,
-                    deadline
-                ).then(resolve, reject);
-                return;
-            }
+                response.on("data", (chunk: Buffer | string) => {
+                    if (settled) return;
+                    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+                    receivedSize += buffer.length;
+                    if (receivedSize > 64 * 1024 * 1024) {
+                        response.destroy(new Error("GitHub Marketplace response exceeds 64 MB."));
+                        finish(new Error("GitHub Marketplace response exceeds 64 MB."));
+                        return;
+                    }
+                    chunks.push(buffer);
+                });
 
-            response.on("data", (chunk: Buffer | string) => {
-                if (settled) return;
-                const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-                receivedSize += buffer.length;
-                if (receivedSize > 64 * 1024 * 1024) {
-                    response.destroy(new Error("GitHub Marketplace response exceeds 64 MB."));
-                    finish(new Error("GitHub Marketplace response exceeds 64 MB."));
-                    return;
-                }
-                chunks.push(buffer);
+                response.on("end", () => {
+                    const body = Buffer.concat(chunks, receivedSize);
+                    if (status !== 200) {
+                        finish(authenticated
+                            ? githubPrivateRepositoryError(status, target.pathname)
+                            : new Error("Official GitHub source request failed (HTTP " + status + "): " + target.pathname)
+                        );
+                        return;
+                    }
+                    finish(undefined, body);
+                });
+
+                response.on("error", error => finish(error));
             });
 
-            response.on("end", () => {
-                const body = Buffer.concat(chunks, receivedSize);
-                if (status !== 200) {
-                    finish(authenticated
-                        ? githubPrivateRepositoryError(status, target.pathname)
-                        : new Error("Official GitHub source request failed (HTTP " + status + "): " + target.pathname)
-                    );
-                    return;
-                }
-                finish(undefined, body);
+            request.on("socket", socket => {
+                connectionPhase = "DNS lookup/socket assignment";
+                logDiagnostic("Network socket assigned for " + target.hostname + ".");
+                socket.once("lookup", (error, address) => {
+                    if (error) {
+                        connectionPhase = "DNS lookup failed";
+                        logDiagnostic("DNS lookup failed: " + error.message);
+                    } else {
+                        connectionPhase = "TCP connection to " + address;
+                        logDiagnostic("DNS resolved " + target.hostname + " to " + address + ".");
+                    }
+                });
+                socket.once("connect", () => {
+                    connectionPhase = "TLS handshake";
+                    logDiagnostic("TCP connection established to " + target.hostname + ".");
+                });
+                (socket as TLSSocket).once("secureConnect", () => {
+                    connectionPhase = "waiting for GitHub HTTP response";
+                    logDiagnostic("TLS handshake completed for " + target.hostname + ".");
+                });
             });
-
-            response.on("error", error => finish(error));
-        });
-
-        request.on("error", (error: Error) => finish(error));
-        request.end();
+            request.on("finish", () => {
+                if (connectionPhase === "waiting for DNS/socket connection") {
+                    connectionPhase = "waiting for socket activity";
+                }
+                logDiagnostic("HTTPS request headers sent to " + target.hostname + ".");
+            });
+            request.on("error", (error: Error) => finish(error));
+            request.end();
+        } catch (error) {
+            finish(error instanceof Error ? error : new Error(String(error)));
+        }
     });
 }
 
-/** Fetches private repository metadata/files using VS Code's GitHub session. */
 export function requestGitHubApi(url: string, accept: string): Promise<Buffer> {
     return requestGitHubBuffer(url, accept, true);
 }
 
-/** Fetches public, pinned Espressif source metadata without forwarding credentials. */
 export function requestPublicGitHubRaw(url: string, accept = "text/plain"): Promise<Buffer> {
     return requestGitHubBuffer(url, accept, false);
 }
