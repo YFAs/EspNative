@@ -67,13 +67,19 @@ export class ComponentCommands implements vscode.Disposable {
     }
 
     private async browse(): Promise<void> {
+        this.output.appendLine("[COMPONENT] Marketplace browse requested.");
         const catalog = await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
                 title: vscode.l10n.t("Loading ESP Native Marketplace"),
                 cancellable: false
             },
-            () => this.marketplace.getCatalog()
+            async () => {
+                this.output.appendLine("[COMPONENT] Resolving authenticated Marketplace catalog.");
+                const result = await this.marketplace.getCatalog();
+                this.output.appendLine("[COMPONENT] Loaded " + result.length + " components.");
+                return result;
+            }
         );
 
         if (catalog.length === 0) {
