@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { setGitHubDiagnosticLogger } from "./marketplace/GitHubAuthentication";
 import { ProcessRunner } from "./core/ProcessRunner";
 import { EnvironmentManager } from "./environment/EnvironmentManager";
 import { SerialManager } from "./serial/SerialManager";
@@ -14,6 +15,8 @@ import { EnvironmentToolsMarketplace } from "./environment/EnvironmentToolsMarke
 
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel("ESP Native");
+    setGitHubDiagnosticLogger(message => output.appendLine("[GITHUB] " + message));
+
     const runner = new ProcessRunner();
     const environment = new EnvironmentManager(runner);
     const serial = new SerialManager();
@@ -28,7 +31,7 @@ export function activate(context: vscode.ExtensionContext): void {
         runner, environment, status, output
     );
     const componentMarketplace = new ComponentMarketplace();
-    const componentViewProvider = new ComponentViewProvider(componentMarketplace);
+    const componentViewProvider = new ComponentViewProvider(componentMarketplace, environmentToolsMarketplace);
     const componentCommands = new ComponentCommands(
         componentMarketplace,
         () => componentViewProvider.refresh(),
@@ -54,6 +57,22 @@ export function activate(context: vscode.ExtensionContext): void {
             "workbench.action.openSettings", "@ext:local.esp-native"
         )
     );
+    const openMarketplace = vscode.commands.registerCommand(
+        "espNative.openMarketplace",
+        async () => {
+            // Open the ESP Native view container, then focus its Marketplace
+            // TreeView through the public VS Code API instead of a workbench-only command.
+            await vscode.commands.executeCommand("workbench.view.extension.espNative");
+            const roots = await componentViewProvider.getChildren();
+            if (roots.length > 0) {
+                await componentTreeView.reveal(roots[0], {
+                    select: true,
+                    focus: true,
+                    expand: true
+                });
+            }
+        }
+    );
     const refreshView = vscode.commands.registerCommand(
         "espNative.refreshView", () => viewProvider.refresh()
     );
@@ -65,7 +84,7 @@ export function activate(context: vscode.ExtensionContext): void {
         output, projectCreation, commands, environmentToolsMarketplace, componentCommands,
         componentViewProvider, componentTreeView, serial, status,
         viewProvider, treeView, workspaceProvider, workspaceTreeView,
-        openSettings, refreshView, refreshWorkspace
+        openSettings, openMarketplace, refreshView, refreshWorkspace
     );
 
     const config = vscode.workspace.getConfiguration("espNative");

@@ -50,6 +50,10 @@
     },
     "commands": [
       {
+        "command": "espNative.openMarketplace",
+        "title": "%espNative.command.openMarketplace%"
+      },
+      {
         "command": "espNative.createProject",
         "title": "%espNative.command.createProject%"
       },
@@ -60,6 +64,10 @@
       {
         "command": "espNative.browseEnvironmentTools",
         "title": "%espNative.command.browseEnvironmentTools%"
+      },
+      {
+        "command": "espNative.manageEnvironmentVersions",
+        "title": "%espNative.command.manageEnvironmentVersions%"
       },
       {
         "command": "espNative.setupRustEnvironment",

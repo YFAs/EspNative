@@ -1,7 +1,7 @@
 {
   "espNative.activitybar.title": "ESP Native",
   "espNative.view.sidebar": "ESP Native",
-  "espNative.view.components": "Bileşenler",
+  "espNative.view.components": "Mağaza",
   "espNative.configuration.title": "ESP Native",
   "espNative.command.createProject": "ESP Native: Proje Oluştur",
   "espNative.command.setupEnvironment": "ESP Native: ESP-IDF Ortamını Kur",
@@ -42,5 +42,7 @@
   "espNative.view.workspace": "Çalışma Alanı",
   "espNative.command.refreshWorkspace": "ESP Native: Çalışma Alanı Dosyalarını Yenile",
   "espNative.command.browseEnvironmentTools": "ESP Native: Geliştirme Ortamı Araçları Mağazası",
-  "espNative.settings.toolVersions.description": "Bu çalışma alanı için seçilen ESP-IDF araç sürümleri. Geliştirme Ortamı Araçları Mağazası'ndan yönetin."
+  "espNative.command.manageEnvironmentVersions": "ESP Native: Ortam Sürümlerini Yönet",
+  "espNative.settings.toolVersions.description": "Bu çalışma alanı için seçilen ESP-IDF araç sürümleri. Geliştirme Ortamı Araçları Mağazası'ndan yönetin.",
+  "espNative.command.openMarketplace": "ESP Native: Birleşik Mağazayı Aç"
 }

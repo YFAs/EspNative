@@ -58,31 +58,38 @@
   "files": [
     {
       "path": "CMakeLists.txt",
-      "gitBlobSha1": "becc5fdad9a7adfddb3491957727609f6d177cb2"
+      "gitBlobSha1": "becc5fdad9a7adfddb3491957727609f6d177cb2",
+      "sha256": "d05f286e366f38267f2caa302174c300a296db5acca6c6602acbd5370fb3c58b"
     },
     {
       "path": "include/cc1101_pro.h",
-      "gitBlobSha1": "e802c87e39d49ed4ea69f45fe3ef8925e6f86d7f"
+      "gitBlobSha1": "e802c87e39d49ed4ea69f45fe3ef8925e6f86d7f",
+      "sha256": "48f2d90433bc124035641e65ebd623c49add554c7362634e97efa33ba27b5589"
     },
     {
       "path": "include/cc1101_regs.h",
-      "gitBlobSha1": "96a8dc0b07b0e2aea4cd8f4cce7f718ba0127839"
+      "gitBlobSha1": "96a8dc0b07b0e2aea4cd8f4cce7f718ba0127839",
+      "sha256": "811d6fa9abfafb8470d3626005da661def24dbf8b61176dde7010b1f0c92478d"
     },
     {
       "path": "src/cc1101_hal.c",
-      "gitBlobSha1": "ec434888e0419cf3e01686e46985fbe1b36ec401"
+      "gitBlobSha1": "ec434888e0419cf3e01686e46985fbe1b36ec401",
+      "sha256": "cc0cb2a96ad75633d6cf95718bc6f58baf594cc31bb186ad52ca6a7981422ca4"
     },
     {
       "path": "src/cc1101_rf.c",
-      "gitBlobSha1": "e3b1d0a1cb1bcf28961079f58bcdd380892ba8a7"
+      "gitBlobSha1": "e3b1d0a1cb1bcf28961079f58bcdd380892ba8a7",
+      "sha256": "184fc478e4f9931019c0374abea6968933178c9f0a0e963d3554bf20cab88436"
     },
     {
       "path": "src/cc1101_mac.c",
-      "gitBlobSha1": "883d7bf5bda5f75b8c2e10ee74319b67a0c2ccce"
+      "gitBlobSha1": "883d7bf5bda5f75b8c2e10ee74319b67a0c2ccce",
+      "sha256": "9e2fc7af4d4800aa57ea85894b898e827bc3476c0b9eea2af812c4930d4126df"
     },
     {
       "path": "README.md",
-      "gitBlobSha1": "835dfec12c4de696ad7a51a0da5e237ced58b638"
+      "gitBlobSha1": "835dfec12c4de696ad7a51a0da5e237ced58b638",
+      "sha256": "f998b6fab64e98571d2d7e0d174613699ba8e0180afaf684ceed421425ec0f2c"
     }
   ],
   "authors": [

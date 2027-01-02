@@ -1,8 +1,9 @@
 {
   "espNative.activitybar.title": "ESP Native",
   "espNative.view.sidebar": "ESP Native",
-  "espNative.view.components": "Components",
+  "espNative.view.components": "Marketplace",
   "espNative.configuration.title": "ESP Native",
+  "espNative.command.openMarketplace": "ESP Native: Open Marketplace",
   "espNative.command.createProject": "ESP Native: Create Project",
   "espNative.command.setupEnvironment": "ESP Native: Setup ESP-IDF Environment",
   "espNative.command.setupRustEnvironment": "ESP Native: Check / Install Rust Tools",
@@ -42,5 +43,6 @@
   "espNative.view.workspace": "Workspace",
   "espNative.command.refreshWorkspace": "ESP Native: Refresh Workspace Files",
   "espNative.command.browseEnvironmentTools": "ESP Native: Environment Tools Marketplace",
+  "espNative.command.manageEnvironmentVersions": "ESP Native: Manage Environment Versions",
   "espNative.settings.toolVersions.description": "ESP-IDF-managed tool versions selected for this workspace. Manage them in the Environment Tools Marketplace."
 }

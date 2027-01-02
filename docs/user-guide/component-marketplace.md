@@ -1,5 +1,7 @@
 # Component Marketplace
 
+This guide covers the component-specific operations inside the unified **Marketplace** view. The same view also manages ESP-IDF SDK releases, Python runtimes and ESP-IDF-managed tools; see the [Unified Marketplace guide](environment-tools-marketplace.md) for catalog policy and upstream SHA-256 verification.
+
 The Components view provides a native VS Code interface for browsing, installing, updating, rolling back, and removing ESP Native component packages.
 
 The Marketplace currently manages **ESP-IDF components**. It does not install or update Rust Cargo crates for ESP-HAL projects.

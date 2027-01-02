@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "repository": "YFAs/EspNative",
+  "components": {
+    "registry": "components/registry.json",
+    "integrity": "git-blob-sha1+sha256"
+  },
+  "environment": {
+    "espIdf": {
+      "provider": "github-releases",
+      "upstreamRepository": "espressif/esp-idf",
+      "verification": "official-git-commit",
+      "stableOnly": true,
+      "allowedVersions": [],
+      "deniedVersions": []
+    },
+    "python": {
+      "provider": "python-install-manager",
+      "upstream": "CPython",
+      "verification": "official-install-manager-feed",
+      "stableOnly": true,
+      "allowedVersions": [],
+      "deniedVersions": []
+    },
+    "idfTools": {
+      "provider": "esp-idf-tools-json",
+      "upstreamRepository": "espressif/esp-idf",
+      "upstreamPath": "tools/tools.json",
+      "checksum": "sha256",
+      "allowedTools": [
+        "*"
+      ],
+      "deniedTools": [],
+      "allowedVersions": {},
+      "deniedVersions": {}
+    }
+  }
+}

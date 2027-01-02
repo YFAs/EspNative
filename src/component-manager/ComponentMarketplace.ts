@@ -1,7 +1,8 @@
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { connect as tlsConnect } from "node:tls";
 import { lstat, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { loadMarketplaceRegistry } from "../marketplace/MarketplaceRegistry";
+import { requestGitHubApi } from "../marketplace/GitHubAuthentication";
 
 export interface ComponentDependency {
     name: string;
@@ -44,7 +45,7 @@ export interface ComponentManifest {
         sources: string[];
     };
     dependencies: ComponentDependency[];
-    files: Array<{ path: string; gitBlobSha1: string }>;
+    files: Array<{ path: string; gitBlobSha1: string; sha256?: string }>;
 }
 
 export interface CatalogComponent {
@@ -80,25 +81,19 @@ interface RegistryFile {
 }
 
 const REPOSITORY = "YFAs/EspNative";
-const API_ROOT = "https://api.github.com";
 const RAW_ROOT = "https://raw.githubusercontent.com";
 const LOCK_NAME = "esp-native.lock.json";
 
 export class ComponentMarketplace {
 
 public async getCatalog(): Promise<CatalogComponent[]> {
-    const commitData = this.asRecord(await this.requestJson(
-        API_ROOT + "/repos/" + REPOSITORY + "/commits/main"
-    ));
-
-    const commit = commitData.sha;
-
-    if (typeof commit !== "string" || !/^[a-f0-9]{40}$/i.test(commit)) {
-        throw new Error("GitHub returned an invalid marketplace commit SHA.");
-    }
+    const catalogSnapshot = await loadMarketplaceRegistry();
+    const commit = catalogSnapshot.commit;
+    const registryPath = catalogSnapshot.registry.components.registry;
 
     const registryText = await this.requestText(
-        RAW_ROOT + "/" + REPOSITORY + "/" + commit + "/components/registry.json"
+        RAW_ROOT + "/" + REPOSITORY + "/" + commit + "/" +
+        this.urlPath(registryPath)
     );
 
     const registry = this.asRecord(JSON.parse(registryText)) as unknown as RegistryFile;
@@ -166,7 +161,10 @@ public async getCatalog(): Promise<CatalogComponent[]> {
         }
 
         if (this.gitBlobSha1(bytes).toLowerCase() !== file.gitBlobSha1.toLowerCase()) {
-            throw new Error("README integrity verification failed for " + component.manifest.id + ".");
+            throw new Error("README Git blob integrity verification failed for " + component.manifest.id + ".");
+        }
+        if (file.sha256 && createHash("sha256").update(bytes).digest("hex") !== file.sha256.toLowerCase()) {
+            throw new Error("README SHA-256 verification against the source manifest failed for " + component.manifest.id + ".");
         }
 
         return bytes.toString("utf8").replace(/^\uFEFF/, "");
@@ -408,10 +406,14 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                 );
 
                 if (this.gitBlobSha1(bytes).toLowerCase() !== file.gitBlobSha1.toLowerCase()) {
-                    throw new Error("Integrity verification failed for " + manifest.id + "/" + relative);
+                    throw new Error("Git blob SHA-1 verification failed for " + manifest.id + "/" + relative);
                 }
 
-                fileHashes[relative] = createHash("sha256").update(bytes).digest("hex");
+                const actualSha256 = createHash("sha256").update(bytes).digest("hex");
+                if (file.sha256 && actualSha256 !== file.sha256.toLowerCase()) {
+                    throw new Error("SHA-256 verification against the original repository manifest failed for " + manifest.id + "/" + relative);
+                }
+                fileHashes[relative] = actualSha256;
                 const stagedFile = path.join(stagingDirectory, ...relative.split("/"));
                 await mkdir(path.dirname(stagedFile), { recursive: true });
                 await writeFile(stagedFile, bytes, { flag: "wx" });
@@ -626,7 +628,11 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                     ". Restore the original package or back up and reinstall it."
                 );
             }
-            hashes[file.path] = createHash("sha256").update(bytes).digest("hex");
+            const actualSha256 = createHash("sha256").update(bytes).digest("hex");
+            if (file.sha256 && actualSha256 !== file.sha256.toLowerCase()) {
+                throw new Error("Legacy component SHA-256 verification failed for " + installed.id + "/" + file.path);
+            }
+            hashes[file.path] = actualSha256;
         }
 
         installed.fileHashes = hashes;
@@ -740,9 +746,13 @@ public async getCatalog(): Promise<CatalogComponent[]> {
                     this.urlPath("components/" + component.repositoryPath + "/" + relative)
                 );
                 if (this.gitBlobSha1(bytes).toLowerCase() !== file.gitBlobSha1.toLowerCase()) {
-                    throw new Error("Integrity verification failed for " + component.manifest.id + "/" + relative);
+                    throw new Error("Git blob SHA-1 verification failed for " + component.manifest.id + "/" + relative);
                 }
-                newHashes[relative] = createHash("sha256").update(bytes).digest("hex");
+                const actualSha256 = createHash("sha256").update(bytes).digest("hex");
+                if (file.sha256 && actualSha256 !== file.sha256.toLowerCase()) {
+                    throw new Error("SHA-256 verification against the source manifest failed for " + component.manifest.id + "/" + relative);
+                }
+                newHashes[relative] = actualSha256;
                 const stagedFile = path.join(packageDirectory, ...relative.split("/"));
                 await mkdir(path.dirname(stagedFile), { recursive: true });
                 await writeFile(stagedFile, bytes, { flag: "wx" });
@@ -997,13 +1007,16 @@ public async getCatalog(): Promise<CatalogComponent[]> {
             if (
                 typeof file.path !== "string" ||
                 typeof file.gitBlobSha1 !== "string" ||
-                !/^[a-f0-9]{40}$/i.test(file.gitBlobSha1)
+                !/^[a-f0-9]{40}$/i.test(file.gitBlobSha1) ||
+                (file.sha256 !== undefined &&
+                    (typeof file.sha256 !== "string" || !/^[a-f0-9]{64}$/i.test(file.sha256)))
             ) {
                 throw new Error(entry.id + ": invalid file integrity entry.");
             }
             return {
                 path: this.validateRelativeFile(file.path),
-                gitBlobSha1: file.gitBlobSha1
+                gitBlobSha1: file.gitBlobSha1,
+                ...(typeof file.sha256 === "string" ? { sha256: file.sha256.toLowerCase() } : {})
             };
         });
 
@@ -1209,396 +1222,12 @@ public async getCatalog(): Promise<CatalogComponent[]> {
             : undefined;
     }
 
-    private async requestJson(url: string): Promise<unknown> {
-        return JSON.parse(await this.requestText(url));
-    }
 
     private async requestText(url: string): Promise<string> {
         return (await this.requestBuffer(url)).toString("utf8");
     }
 
-private requestBuffer(url: string, redirects = 0): Promise<Buffer> {
-    if (redirects > 5) {
-        return Promise.reject(
-            new Error("Marketplace exceeded the redirect limit.")
-        );
-    }
-
-    let target: URL;
-
-    try {
-        target = new URL(url);
-    } catch {
-        return Promise.reject(
-            new Error("Invalid marketplace URL: " + url)
-        );
-    }
-
-    if (
-        target.protocol !== "https:" ||
-        !["api.github.com", "raw.githubusercontent.com"].includes(target.hostname)
-    ) {
-        return Promise.reject(
-            new Error("Marketplace request URL is not an approved GitHub HTTPS endpoint.")
-        );
-    }
-
-    return new Promise((resolve, reject) => {
-        let settled = false;
-        let responseEnded = false;
-        let timer: NodeJS.Timeout | undefined;
-        let socket: ReturnType<typeof tlsConnect> | undefined;
-
-        const received: Buffer[] = [];
-        let receivedSize = 0;
-
-        const cleanup = (): void => {
-            if (timer) {
-                clearTimeout(timer);
-                timer = undefined;
-            }
-        };
-
-        const fail = (error: Error): void => {
-            if (settled) {
-                return;
-            }
-
-            settled = true;
-            cleanup();
-
-            if (socket && !socket.destroyed) {
-                socket.destroy();
-            }
-
-            reject(error);
-        };
-
-        try {
-            socket = tlsConnect({
-                host: target.hostname,
-                port: target.port ? Number(target.port) : 443,
-                servername: target.hostname,
-                rejectUnauthorized: true,
-                ALPNProtocols: ["http/1.1"]
-            });
-
-            timer = setTimeout(() => {
-                fail(new Error(
-                    "Marketplace TLS/HTTP request timed out: " +
-                    target.hostname
-                ));
-            }, 20000);
-
-            socket.on("secureConnect", () => {
-                try {
-                    const requestPath =
-                        (target.pathname || "/") + target.search;
-
-                    const request =
-                        `GET ${requestPath} HTTP/1.1\r\n` +
-                        `Host: ${target.host}\r\n` +
-                        `User-Agent: ESP-Native-VSCode\r\n` +
-                        `Accept: application/vnd.github+json\r\n` +
-                        `Accept-Encoding: identity\r\n` +
-                        `Connection: close\r\n\r\n`;
-
-                    socket!.write(request);
-                } catch (error) {
-                    fail(
-                        error instanceof Error
-                            ? error
-                            : new Error(String(error))
-                    );
-                }
-            });
-
-            socket.on("data", (chunk: Buffer) => {
-                if (settled) {
-                    return;
-                }
-
-                receivedSize += chunk.length;
-
-                if (receivedSize > 64 * 1024 * 1024) {
-                    fail(new Error(
-                        "Marketplace response exceeds 64 MB."
-                    ));
-                    return;
-                }
-
-                received.push(Buffer.from(chunk));
-            });
-
-            socket.on("end", () => {
-                if (settled) {
-                    return;
-                }
-
-                responseEnded = true;
-
-                try {
-                    const raw = Buffer.concat(received, receivedSize);
-                    const separator = raw.indexOf(
-                        Buffer.from("\r\n\r\n")
-                    );
-
-                    if (separator < 0 || separator > 65536) {
-                        throw new Error(
-                            "Invalid or incomplete HTTP response headers."
-                        );
-                    }
-
-                    const headerText = raw
-                        .subarray(0, separator)
-                        .toString("latin1");
-
-                    const lines = headerText.split("\r\n");
-                    const statusLine = lines.shift() ?? "";
-
-                    const statusMatch = statusLine.match(
-                        /^HTTP\/1\.[01]\s+(\d{3})(?:\s|$)/
-                    );
-
-                    if (!statusMatch) {
-                        throw new Error(
-                            "Invalid HTTP response status: " + statusLine
-                        );
-                    }
-
-                    const status = Number(statusMatch[1]);
-
-                    const headers: Record<string, string> = {};
-
-                    for (const line of lines) {
-                        const colon = line.indexOf(":");
-
-                        if (colon <= 0) {
-                            continue;
-                        }
-
-                        const name = line
-                            .slice(0, colon)
-                            .trim()
-                            .toLowerCase();
-
-                        const value = line
-                            .slice(colon + 1)
-                            .trim();
-
-                        headers[name] = headers[name]
-                            ? headers[name] + ", " + value
-                            : value;
-                    }
-
-                    const body = raw.subarray(separator + 4);
-
-                    // Handle HTTP redirects.
-                    if (status >= 300 && status < 400) {
-                        const location = headers["location"];
-
-                        if (!location) {
-                            throw new Error(
-                                "HTTP redirect has no Location header."
-                            );
-                        }
-
-                        const redirect = new URL(location, target);
-                        if (
-                            redirect.protocol !== "https:" ||
-                            !["api.github.com", "raw.githubusercontent.com"].includes(redirect.hostname)
-                        ) {
-                            throw new Error("Marketplace redirect target is not an approved GitHub HTTPS endpoint.");
-                        }
-                        const redirectUrl = redirect.toString();
-
-                        settled = true;
-                        cleanup();
-
-                        this.requestBuffer(redirectUrl, redirects + 1)
-                            .then(resolve, reject);
-
-                        return;
-                    }
-
-                    if (status !== 200) {
-                        throw new Error(
-                            `Marketplace HTTP error ${status}: ${target.href}`
-                        );
-                    }
-
-                    let responseBody: Buffer;
-
-                    // Decode HTTP chunked transfer encoding.
-                    if (
-                        headers["transfer-encoding"]
-                            ?.toLowerCase()
-                            .includes("chunked")
-                    ) {
-                        const decoded: Buffer[] = [];
-                        let offset = 0;
-                        let decodedSize = 0;
-
-                        while (true) {
-                            const lineEnd = body.indexOf(
-                                "\r\n",
-                                offset,
-                                "ascii"
-                            );
-
-                            if (lineEnd < 0) {
-                                throw new Error(
-                                    "Incomplete HTTP chunk header."
-                                );
-                            }
-
-                            const sizeText = body
-                                .toString("ascii", offset, lineEnd)
-                                .split(";")[0]
-                                .trim();
-
-                            if (!/^[0-9a-f]+$/i.test(sizeText)) {
-                                throw new Error(
-                                    "Invalid HTTP chunk size."
-                                );
-                            }
-
-                            const chunkSize = Number.parseInt(
-                                sizeText,
-                                16
-                            );
-
-                            offset = lineEnd + 2;
-
-                            if (chunkSize === 0) {
-                                if (
-                                    body.length >= offset + 2 &&
-                                    body[offset] === 13 &&
-                                    body[offset + 1] === 10
-                                ) {
-                                    break;
-                                }
-
-                                const trailerEnd = body.indexOf(
-                                    "\r\n\r\n",
-                                    offset
-                                );
-
-                                if (trailerEnd < 0) {
-                                    throw new Error(
-                                        "Incomplete HTTP chunk trailers."
-                                    );
-                                }
-
-                                break;
-                            }
-
-                            if (
-                                !Number.isSafeInteger(chunkSize) ||
-                                chunkSize < 0 ||
-                                offset + chunkSize + 2 > body.length
-                            ) {
-                                throw new Error(
-                                    "Incomplete HTTP response chunk."
-                                );
-                            }
-
-                            decodedSize += chunkSize;
-
-                            if (decodedSize > 64 * 1024 * 1024) {
-                                throw new Error(
-                                    "Decoded marketplace response exceeds 64 MB."
-                                );
-                            }
-
-                            decoded.push(
-                                body.subarray(offset, offset + chunkSize)
-                            );
-
-                            offset += chunkSize;
-
-                            if (
-                                body[offset] !== 13 ||
-                                body[offset + 1] !== 10
-                            ) {
-                                throw new Error(
-                                    "Invalid HTTP chunk terminator."
-                                );
-                            }
-
-                            offset += 2;
-                        }
-
-                        responseBody = Buffer.concat(
-                            decoded,
-                            decodedSize
-                        );
-                    } else {
-                        const lengthHeader = headers["content-length"];
-
-                        if (lengthHeader !== undefined) {
-                            const contentLength = Number(lengthHeader);
-
-                            if (
-                                !Number.isSafeInteger(contentLength) ||
-                                contentLength < 0 ||
-                                contentLength > 64 * 1024 * 1024
-                            ) {
-                                throw new Error(
-                                    "Invalid HTTP Content-Length."
-                                );
-                            }
-
-                            if (body.length < contentLength) {
-                                throw new Error(
-                                    "Marketplace response body is incomplete."
-                                );
-                            }
-
-                            responseBody = body.subarray(
-                                0,
-                                contentLength
-                            );
-                        } else {
-                            responseBody = body;
-                        }
-                    }
-
-                    settled = true;
-                    cleanup();
-                    resolve(responseBody);
-
-                } catch (error) {
-                    fail(
-                        error instanceof Error
-                            ? error
-                            : new Error(String(error))
-                    );
-                }
-            });
-
-            socket.on("error", (error) => {
-                fail(new Error(
-                    "Marketplace TLS connection failed: " + error.message
-                ));
-            });
-
-            socket.on("close", () => {
-                if (!responseEnded && !settled) {
-                    fail(new Error(
-                        "Marketplace connection closed before response completed."
-                    ));
-                }
-            });
-
-        } catch (error) {
-            fail(
-                error instanceof Error
-                    ? error
-                    : new Error(String(error))
-            );
-        }
-    });
+private async requestBuffer(url: string): Promise<Buffer> {
+    return requestGitHubApi(url, "application/vnd.github.raw");
 }
-
 }
