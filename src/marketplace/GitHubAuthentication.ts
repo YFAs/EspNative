@@ -4,7 +4,10 @@ import type { TLSSocket } from "node:tls";
 import { spawn } from "node:child_process";
 import * as vscode from "vscode";
 
-const REQUEST_TIMEOUT_MS = 20000;
+const REQUEST_TIMEOUT_MS = 45000;
+const GET_CACHE_TTL_MS = 30_000;
+const getResponseCache = new Map<string, { readonly expiresAt: number; readonly body: Buffer }>();
+const getResponseInflight = new Map<string, Promise<Buffer>>();
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 type DiagnosticLogger = (message: string) => void;
 type ProxyAgentOptions = https.AgentOptions & { proxyEnv?: NodeJS.ProcessEnv };
@@ -536,13 +539,30 @@ async function requestGitHubBuffer(
         logDiagnostic(proxyUrl
             ? "Network transport: Windows .NET HTTP with the configured proxy."
             : "Network transport: Windows .NET HTTP with Windows system proxy/PAC discovery.");
-        response = await requestWithWindowsSystemProxy(
-            target,
-            accept,
-            accessToken,
-            proxyUrl,
-            remaining
-        );
+        let lastError: unknown;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            const timeLeft = deadline - Date.now();
+            if (timeLeft <= 0) break;
+            try {
+                response = await requestWithWindowsSystemProxy(
+                    target,
+                    accept,
+                    accessToken,
+                    proxyUrl,
+                    Math.min(25_000, timeLeft)
+                );
+                lastError = undefined;
+                break;
+            } catch (error) {
+                lastError = error;
+                const detail = error instanceof Error ? error.message : String(error);
+                if (attempt >= 2 || !/timed out/i.test(detail) || deadline - Date.now() < 1_000) break;
+                logDiagnostic("Windows HTTP request timed out; retrying once (" + (attempt + 1) + "/2).");
+                await new Promise(resolve => setTimeout(resolve, 500));
+            }
+        }
+        if (lastError) throw lastError;
+        if (!response!) throw new Error("Windows HTTP transport returned no response.");
     } else {
         const proxyUrl = configuredProxyUrl();
         const headers: Record<string, string> = {
@@ -592,10 +612,36 @@ async function requestGitHubBuffer(
     return response.body;
 }
 
+function cachedGet(url: string, accept: string, authenticated: boolean): Promise<Buffer> {
+    const key = (authenticated ? "private:" : "public:") + accept + ":" + url;
+    const now = Date.now();
+    const cached = getResponseCache.get(key);
+    if (cached && cached.expiresAt > now) {
+        logDiagnostic("Reusing cached GitHub GET response (" + cached.body.length + " bytes).");
+        return Promise.resolve(cached.body);
+    }
+    const existing = getResponseInflight.get(key);
+    if (existing) {
+        logDiagnostic("Joining an in-flight GitHub GET request.");
+        return existing;
+    }
+
+    const pending = requestGitHubBuffer(url, accept, authenticated).then(body => {
+        getResponseCache.set(key, { body, expiresAt: Date.now() + GET_CACHE_TTL_MS });
+        return body;
+    });
+    getResponseInflight.set(key, pending);
+    pending.then(
+        () => { if (getResponseInflight.get(key) === pending) getResponseInflight.delete(key); },
+        () => { if (getResponseInflight.get(key) === pending) getResponseInflight.delete(key); }
+    );
+    return pending;
+}
+
 export function requestGitHubApi(url: string, accept: string): Promise<Buffer> {
-    return requestGitHubBuffer(url, accept, true);
+    return cachedGet(url, accept, true);
 }
 
 export function requestPublicGitHubRaw(url: string, accept = "text/plain"): Promise<Buffer> {
-    return requestGitHubBuffer(url, accept, false);
+    return cachedGet(url, accept, false);
 }
