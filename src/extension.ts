@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { setGitHubDiagnosticLogger } from "./marketplace/GitHubAuthentication";
 import { ProcessRunner } from "./core/ProcessRunner";
 import { EnvironmentManager } from "./environment/EnvironmentManager";
 import { SerialManager } from "./serial/SerialManager";
@@ -14,6 +15,8 @@ import { EnvironmentToolsMarketplace } from "./environment/EnvironmentToolsMarke
 
 export function activate(context: vscode.ExtensionContext): void {
     const output = vscode.window.createOutputChannel("ESP Native");
+    setGitHubDiagnosticLogger(message => output.appendLine("[GITHUB] " + message));
+
     const runner = new ProcessRunner();
     const environment = new EnvironmentManager(runner);
     const serial = new SerialManager();
