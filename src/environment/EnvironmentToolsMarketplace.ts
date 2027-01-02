@@ -7,6 +7,7 @@ import { PythonManager } from "./PythonManager";
 import { EnvironmentManager } from "./EnvironmentManager";
 import { StatusBarManager } from "../statusbar/StatusBarManager";
 import { loadMarketplaceRegistry, isToolAllowed, isVersionAllowed, type MarketplaceRegistry } from "../marketplace/MarketplaceRegistry";
+import { requestGitHubApi, requestPublicGitHubRaw } from "../marketplace/GitHubAuthentication";
 
 interface EspIdfRelease {
     readonly tag_name: string;
@@ -111,29 +112,24 @@ export class EnvironmentToolsMarketplace implements vscode.Disposable {
         if (target.protocol !== "https:" || target.hostname !== "api.github.com") {
             throw new Error("Environment Marketplace rejected an untrusted metadata URL.");
         }
-        const response = await fetch(target, {
-            headers: { "Accept": "application/vnd.github+json", "User-Agent": "ESP-Native-VSCode" },
-            signal: AbortSignal.timeout(20000)
-        });
-        if (!response.ok || new URL(response.url).hostname !== "api.github.com") {
-            throw new Error("Environment Marketplace metadata request failed: HTTP " + response.status);
-        }
-        return response.json() as Promise<unknown>;
+        const content = await requestGitHubApi(
+            target.toString(),
+            "application/vnd.github+json"
+        );
+        return JSON.parse(content.toString("utf8")) as unknown;
     }
 
     private async fetchUpstreamText(url: string): Promise<string> {
         const target = new URL(url);
-        if (target.protocol !== "https:" || target.hostname !== "raw.githubusercontent.com") {
+        if (
+            target.protocol !== "https:" ||
+            target.hostname !== "raw.githubusercontent.com" ||
+            !target.pathname.startsWith("/espressif/esp-idf/")
+        ) {
             throw new Error("Environment Marketplace rejected an untrusted upstream checksum URL.");
         }
-        const response = await fetch(target, {
-            headers: { "User-Agent": "ESP-Native-VSCode" },
-            signal: AbortSignal.timeout(20000)
-        });
-        if (!response.ok || new URL(response.url).hostname !== "raw.githubusercontent.com") {
-            throw new Error("Official ESP-IDF checksum metadata request failed: HTTP " + response.status);
-        }
-        return response.text();
+        const content = await requestPublicGitHubRaw(target.toString());
+        return content.toString("utf8");
     }
 
     private async verifyOfficialToolChecksumMetadata(
