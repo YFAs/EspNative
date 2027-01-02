@@ -22,7 +22,9 @@ The current implementation estimates available parallelism using:
 - logical CPU count as the CPU cap;
 - a minimum fallback of one job.
 
-It observes total and free memory, subtracts its estimated reserve, calculates a memory-derived limit, and applies the CPU limit.
+It observes total and free memory, subtracts its estimated reserve, calculates a memory-derived limit, and applies the CPU limit. After at least three measured builds for the same framework and target, Automatic mode can adjust this initial estimate using historical system CPU and free-memory measurements. Memory pressure or a memory-classified failure can lower the job count; sustained CPU and memory headroom can raise it by one job.
+
+The adaptive feedback is intentionally conservative. It applies only to Automatic mode, does not change the stored Manual job count, and never turns Turbo into a fixed job count. It uses the last eight matching workspace records when available. If there is insufficient history, the original resource-based estimate is used.
 
 ## Manual mode
 
@@ -87,3 +89,16 @@ ESP Native does not create a RAM disk, pin build files in memory, change the Win
 ## Scheduler limitations
 
 The scheduler does not model each source file's compile complexity, dependency graph critical path, disk throughput, thermal throttling, or future background load. It does not reserve RAM at the operating-system level; its calculation is a snapshot and heuristic.
+
+
+## Build performance history
+
+Every build records its outcome, duration, framework, target, selected engine (Ninja, idf.py, or Cargo), job mode/count, warning/error counts, and sampled resource values. The most recent 50 records are stored locally in VS Code workspace state. No telemetry is uploaded and no build-history files are placed in the source tree.
+
+Run **ESP Native: Analyze Build Performance** to see summary statistics, recent comparable runs, and the latest failure diagnosis. Run **ESP Native: Clear Build History** to remove those local records.
+
+CPU and free-memory statistics are system-wide samples. Peak extension-host RSS describes the VS Code extension host only; it does not measure compiler/linker child processes.
+
+## Build cache analysis
+
+Run **ESP Native: Analyze Build Cache** for a read-only report of generated file count, aggregate size, largest files, and file types. The report does not delete artifacts. ESP-IDF build outputs are read from espNative.buildDirectory; ESP-HAL uses Cargo's conventional workspace target directory. Cargo may use a custom target directory through environment or Cargo configuration, so confirm that path when customized.

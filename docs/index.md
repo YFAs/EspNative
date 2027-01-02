@@ -30,7 +30,7 @@ Read the [Rust ESP-HAL workflow](user-guide/rust-esphal.md). It explains rustup,
 
 ### Tuning build performance
 
-Read [Build configuration](configuration/build-configuration.md) for Automatic, Manual, and Turbo scheduling, resource estimates, and storage behavior.
+Read [Build configuration](configuration/build-configuration.md) for Automatic, Manual, and Turbo scheduling, resource estimates, and storage behavior. [Build Intelligence](user-guide/build-intelligence.md) explains local build history, resource sampling, failure diagnosis, cache analysis, and history-based Automatic scheduling.
 
 ### Diagnosing a failure
 

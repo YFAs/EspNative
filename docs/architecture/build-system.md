@@ -55,3 +55,22 @@ Do not manually delete build internals while a build is running.
 ## Performance interpretation
 
 A no-change incremental build, a source-change incremental build, and a clean build are different workloads. Record framework, target, job count, build type, and elapsed time when comparing performance. Avoid comparing unlike runs.
+
+
+## Build Intelligence
+
+BuildManager records build outcomes through BuildIntelligence. The record includes the framework, target, selected build engine, parallel job mode/count, duration, sampled system resources, warning/error counts, and an optional failure classification.
+
+The last 50 records are stored in the VS Code workspace-state memento. They are local workspace state, are not written into the project tree, and are not transmitted by ESP Native.
+
+Resource sampling is deliberately bounded and lightweight:
+- System-wide CPU use is estimated from deltas between operating-system CPU counters.
+- Minimum free physical memory is sampled with Node.js `os.freemem()`.
+- Peak resident memory of the VS Code extension host is recorded separately.
+- Compiler and linker child-process RSS is not available through this sampler and is not represented as such.
+
+Automatic scheduling can use at least three measured builds for the same framework and target. It may reduce the initial resource-based job count after memory pressure or a memory-classified failure, or increase it by one when recent measurements show low CPU use and substantial free-memory headroom. Manual and Turbo modes are not changed by this feedback policy. The scheduler remains a heuristic and does not reserve operating-system resources.
+
+Build failure classification is based on captured output patterns. It is diagnostic guidance, not a proof of root cause. The original build output remains the source of truth.
+
+Build Cache Analysis is read-only. It reports file count, aggregate size, the largest generated files, and file-extension distribution. It does not delete, rewrite, relocate, or compact build artifacts.

@@ -44,5 +44,8 @@
   "espNative.command.browseEnvironmentTools": "ESP Native: Geliştirme Ortamı Araçları Mağazası",
   "espNative.command.manageEnvironmentVersions": "ESP Native: Ortam Sürümlerini Yönet",
   "espNative.settings.toolVersions.description": "Bu çalışma alanı için seçilen ESP-IDF araç sürümleri. Geliştirme Ortamı Araçları Mağazası'ndan yönetin.",
-  "espNative.command.openMarketplace": "ESP Native: Birleşik Mağazayı Aç"
+  "espNative.command.openMarketplace": "ESP Native: Birleşik Mağazayı Aç",
+  "espNative.command.showBuildInsights": "ESP Native: Derleme Performansını Analiz Et",
+  "espNative.command.analyzeBuildCache": "ESP Native: Derleme Önbelleğini Analiz Et",
+  "espNative.command.clearBuildHistory": "ESP Native: Derleme Geçmişini Temizle"
 }

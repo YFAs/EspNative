@@ -20,7 +20,8 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "vscode:prepublish": "npm run compile",
-    "cli": "node ./out/cli.js"
+    "cli": "node ./out/cli.js",
+    "test": "npm run compile && node --test tests/*.test.cjs"
   },
   "contributes": {
     "viewsContainers": {
@@ -84,6 +85,18 @@
       {
         "command": "espNative.build",
         "title": "%espNative.command.build%"
+      },
+      {
+        "command": "espNative.showBuildInsights",
+        "title": "%espNative.command.showBuildInsights%"
+      },
+      {
+        "command": "espNative.analyzeBuildCache",
+        "title": "%espNative.command.analyzeBuildCache%"
+      },
+      {
+        "command": "espNative.clearBuildHistory",
+        "title": "%espNative.command.clearBuildHistory%"
       },
       {
         "command": "espNative.flash",
