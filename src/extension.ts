@@ -23,7 +23,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const status = new StatusBarManager();
     const projectCreation = new ProjectCreationManager(runner, output);
     const commands = new CommandManager(
-        runner, output, environment, serial, status
+        runner, output, environment, serial, status, context.workspaceState
     );
     const viewProvider = new EspNativeViewProvider(environment, serial);
     const workspaceProvider = new WorkspaceViewProvider();

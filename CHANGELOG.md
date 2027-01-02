@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Build Intelligence (2027-01-03)
+
+- Added local workspace build history for ESP-IDF Ninja, idf.py, and ESP-HAL Cargo builds, retaining the latest 50 results.
+- Added bounded system CPU/free-memory sampling, extension-host RSS tracking, warning/error counts, and comparable-build duration reporting.
+- Added pattern-based build failure classification with evidence lines and targeted troubleshooting suggestions.
+- Added conservative history-based Automatic job tuning after at least three measured builds for the same framework and target; Manual and Turbo settings remain unchanged.
+- Added read-only build-cache analysis for generated file counts, total size, largest files, and file-type distribution.
+- Added Node.js built-in tests for diagnostic classification, message counting, scheduler bounds, and build-cache inventory.
+
+
 ## Unreleased — unified Marketplace and upstream integrity (2027-01-01)
 
 - Combined the Component Marketplace and Environment Tools Marketplace into one native Marketplace view.

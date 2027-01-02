@@ -303,5 +303,8 @@
   "Check for Component Updates": "Bileşen Güncellemelerini Denetle",
   "ESP Native needs GitHub sign-in to read the private YFAs/EspNative Marketplace repository. Sign in to GitHub in VS Code and grant repository access, then try again. {0}": "ESP Native, özel YFAs/EspNative Mağaza deposunu okuyabilmek için GitHub oturumu gerektirir. VS Code'da GitHub hesabınızla oturum açıp depo erişim izni verin ve yeniden deneyin. {0}",
   "GitHub could not read {0} (HTTP {1}). The ESP Native Marketplace repository is private. Check that VS Code is signed in with an account that has read access to YFAs/EspNative. For HTTP 403, also check organization SSO authorization and GitHub token permissions.": "GitHub, {0} kaynağını okuyamadı (HTTP {1}). ESP Native Mağaza deposu özeldir. VS Code'un YFAs/EspNative deposuna okuma erişimi olan bir GitHub hesabıyla oturum açtığını kontrol edin. HTTP 403 hatasında kuruluş SSO yetkilendirmesini ve GitHub token izinlerini de kontrol edin.",
-  "Loading unified ESP Native Marketplace catalog": "Birleşik ESP Native Mağaza kataloğu yükleniyor"
+  "Loading unified ESP Native Marketplace catalog": "Birleşik ESP Native Mağaza kataloğu yükleniyor",
+  "Delete the locally stored build history for this workspace?": "Bu çalışma alanına ait yerel derleme geçmişi silinsin mi?",
+  "Clear Build History": "Derleme Geçmişini Temizle",
+  "Build history was cleared.": "Derleme geçmişi temizlendi."
 }

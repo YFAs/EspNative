@@ -9,6 +9,9 @@ import { EnvironmentManager } from "../environment/EnvironmentManager";
 import { SerialManager } from "../serial/SerialManager";
 import { StatusBarManager } from "../statusbar/StatusBarManager";
 import { BuildManager } from "../build/BuildManager";
+import { BuildIntelligence } from "../build/BuildIntelligence";
+import { BuildCacheAnalyzer } from "../build/BuildCacheAnalyzer";
+import type { BuildFramework, BuildExecutionMetadata } from "../build/BuildTypes";
 import { AdaptiveBuildScheduler } from "../build/AdaptiveBuildScheduler";
 import { BuildStorageManager } from "../build/storage/BuildStorageManager";
 import type { BuildStorageMode } from "../build/storage/StorageTypes";
@@ -27,6 +30,8 @@ export class CommandManager implements vscode.Disposable {
     
 
     private readonly buildManager: BuildManager;
+    private readonly buildIntelligence: BuildIntelligence;
+    private readonly buildCacheAnalyzer = new BuildCacheAnalyzer();
     private readonly buildScheduler = new AdaptiveBuildScheduler();
     private readonly buildStorage = new BuildStorageManager();
     private readonly rustProjects: RustProjectManager;
@@ -36,7 +41,8 @@ export class CommandManager implements vscode.Disposable {
         output: vscode.OutputChannel,
         environment: EnvironmentManager,
         serial: SerialManager,
-        status: StatusBarManager
+        status: StatusBarManager,
+        workspaceState: vscode.Memento
     ) {
         this.runner = runner;
         this.output = output;
@@ -44,11 +50,13 @@ export class CommandManager implements vscode.Disposable {
         this.serial = serial;
         this.status = status;
         this.rustProjects = new RustProjectManager(runner, output);
+        this.buildIntelligence = new BuildIntelligence(workspaceState);
 
         this.buildManager = new BuildManager(
-            (token?: vscode.CancellationToken) =>
-                this.runBuild(token),
-            this.output
+            (token, onOutput, onMetadata) =>
+                this.runBuild(token, onOutput, onMetadata),
+            this.output,
+            this.buildIntelligence
         );
 
         this.register();
@@ -111,6 +119,9 @@ export class CommandManager implements vscode.Disposable {
         this.command("espNative.clean", () => this.clean());
         this.command("espNative.doctor", () => this.doctor());
         this.command("espNative.configureBuild", () => this.configureBuild());
+        this.command("espNative.showBuildInsights", () => this.showBuildInsights());
+        this.command("espNative.analyzeBuildCache", () => this.analyzeBuildCache());
+        this.command("espNative.clearBuildHistory", () => this.clearBuildHistory());
     }
 
     private command(
@@ -281,18 +292,16 @@ private getBuildDirectory(): string {
     }
 
 
-private getBuildJobs(): {
+private async getBuildJobs(
+    framework: BuildFramework,
+    target: string
+): Promise<{
     mode: BuildJobsMode;
     jobs: number;
     plan: ReturnType<AdaptiveBuildScheduler["calculate"]>;
-} {
+}> {
     const config = this.config();
-
-    const configuredMode = config.get<string>(
-        "buildJobsMode",
-        "automatic"
-    );
-
+    const configuredMode = config.get<string>("buildJobsMode", "automatic");
     const mode: BuildJobsMode =
         configuredMode === "manual"
             ? "manual"
@@ -300,39 +309,54 @@ private getBuildJobs(): {
                 ? "turbo"
                 : "automatic";
 
+    const profile = mode === "automatic"
+        ? await this.buildIntelligence.getAdaptiveProfile(framework, target)
+        : undefined;
     const plan = mode === "turbo"
         ? this.buildScheduler.calculateTurbo()
-        : this.buildScheduler.calculate();
+        : this.buildScheduler.calculate(profile);
 
     if (mode === "automatic" || mode === "turbo") {
-        return {
-            mode,
-            jobs: plan.jobs,
-            plan
-        };
+        return { mode, jobs: plan.jobs, plan };
     }
 
     const manualJobs = config.get<number>("buildJobs", 4);
-
-    if (
-        !Number.isInteger(manualJobs) ||
-        manualJobs < 1 ||
-        manualJobs > 64
-    ) {
+    if (!Number.isInteger(manualJobs) || manualJobs < 1 || manualJobs > 64) {
         throw new Error(
             vscode.l10n.t("Invalid manual build job count. Expected a whole number between 1 and 64.")
         );
     }
-
-    return {
-        mode,
-        jobs: manualJobs,
-        plan
-    };
+    return { mode, jobs: manualJobs, plan };
 }
 
+private logBuildAllocation(
+    mode: BuildJobsMode,
+    jobs: number,
+    plan: ReturnType<AdaptiveBuildScheduler["calculate"]>
+): void {
+    this.output.appendLine("\n[BUILD] Build resource allocation");
+    this.output.appendLine("Mode: " + mode.toUpperCase());
+    this.output.appendLine("CPU: " + plan.logicalProcessors + " logical processors");
+    this.output.appendLine(
+        "RAM: " + plan.availableMemoryGB + " GB available / " + plan.totalMemoryGB + " GB total"
+    );
+    this.output.appendLine("RAM reserve: " + plan.reservedMemoryGB + " GB");
+    this.output.appendLine("Memory job limit: " + plan.memoryJobLimit);
+    this.output.appendLine("Selected parallel jobs: " + jobs);
+    if (mode === "automatic" || mode === "turbo") {
+        this.output.appendLine(mode + " reason: " + plan.reason);
+    }
+}
 
-    // ---------------------------------------------------------
+private forwardBuildOutput(
+    capture: ((stream: "stdout" | "stderr", data: string) => void) | undefined,
+    stream: "stdout" | "stderr",
+    data: string
+): void {
+    this.output.append(data);
+    capture?.(stream, data);
+}
+
     // ENVIRONMENT
     // ---------------------------------------------------------
 
@@ -737,15 +761,35 @@ private getBuildJobs(): {
     // ---------------------------------------------------------
 
     private async runBuild(
-        token?: vscode.CancellationToken
+        token?: vscode.CancellationToken,
+        onOutput?: (stream: "stdout" | "stderr", data: string) => void,
+        onMetadata?: (metadata: BuildExecutionMetadata) => void
     ): Promise<void> {
         const root = this.workspaceRoot();
 
         if (await this.rustProjects.isEspHalProject(root)) {
-            const { jobs } = this.getBuildJobs();
+            const project = await this.rustProjects.readProjectMetadata(root);
+            if (project?.framework !== "esphal") {
+                throw new Error("ESP-HAL project metadata changed while preparing the build.");
+            }
+            const allocation = await this.getBuildJobs("esphal", project.target);
+            this.logBuildAllocation(allocation.mode, allocation.jobs, allocation.plan);
+            onMetadata?.({
+                framework: "esphal",
+                target: project.target,
+                engine: "cargo",
+                mode: allocation.mode,
+                jobs: allocation.jobs
+            });
+
             this.status.setActivity("Building Rust");
             try {
-                await this.rustProjects.build(root, jobs, token);
+                await this.rustProjects.build(
+                    root,
+                    allocation.jobs,
+                    token,
+                    (stream, data) => this.forwardBuildOutput(onOutput, stream, data)
+                );
             } finally {
                 this.status.setActivity("Idle");
             }
@@ -753,94 +797,28 @@ private getBuildJobs(): {
         }
 
         const state = this.getReadyEnvironment();
-
         const target = SecurityValidator.validateTarget(
             this.config().get<string>("target", "esp32s3")
         );
-
         const buildDir = this.getBuildDirectory();
-
-        const allocation = this.getBuildJobs();
-        const { mode, jobs, plan } = allocation;
-
-        this.output.appendLine(
-            "\n[BUILD] Build resource allocation"
-        );
-
-        this.output.appendLine(`Mode: ${mode.toUpperCase()}`);
-
-        this.output.appendLine(
-            `CPU: ${plan.logicalProcessors} logical processors`
-        );
-
-        this.output.appendLine(
-            `RAM: ${plan.availableMemoryGB} GB available / ${plan.totalMemoryGB} GB total`
-        );
-
-        this.output.appendLine(
-            `RAM reserve: ${plan.reservedMemoryGB} GB`
-        );
-
-        this.output.appendLine(
-            `Memory job limit: ${plan.memoryJobLimit}`
-        );
-
-        this.output.appendLine(
-            `Selected parallel jobs: ${jobs}`
-        );
-
-        if (mode === "automatic" || mode === "turbo") {
-            this.output.appendLine(
-                `${mode === "turbo" ? "Turbo" : "Automatic"} reason: ${plan.reason}`
-            );
-        }
-
-        const cachePath = path.join(
-            buildDir,
-            "CMakeCache.txt"
-        );
-
-        const ninjaBuildPath = path.join(
-            buildDir,
-            "build.ninja"
-        );
-
+        const cachePath = path.join(buildDir, "CMakeCache.txt");
+        const ninjaBuildPath = path.join(buildDir, "build.ninja");
         let ninjaPath: string | undefined;
 
         try {
-            await Promise.all([
-                access(cachePath),
-                access(ninjaBuildPath)
-            ]);
-
+            await Promise.all([access(cachePath), access(ninjaBuildPath)]);
             const cache = await readFile(cachePath, "utf8");
-
-            const getCacheValue = (
-                key: string
-            ): string | undefined => {
-                const escapedKey = key.replace(
-                    /[.*+?^${}()|[\]\\]/g,
-                    "\\$&"
-                );
-
-                const match = cache.match(
-                    new RegExp(`^${escapedKey}:[^=]*=(.*)$`, "m")
-                );
-
+            const getCacheValue = (key: string): string | undefined => {
+                const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                const match = cache.match(new RegExp(`^${escapedKey}:[^=]*=(.*)$`, "m"));
                 return match?.[1]?.trim();
             };
-
             const generator = getCacheValue("CMAKE_GENERATOR");
             const cachedTarget = getCacheValue("IDF_TARGET");
             const makeProgram = getCacheValue("CMAKE_MAKE_PROGRAM");
 
-            if (
-                generator === "Ninja" &&
-                cachedTarget === target &&
-                makeProgram
-            ) {
-                const selectedNinja = this.config()
-                    .get<Record<string, string>>("toolVersions", {}).ninja;
+            if (generator === "Ninja" && cachedTarget === target && makeProgram) {
+                const selectedNinja = this.config().get<Record<string, string>>("toolVersions", {}).ninja;
                 if (selectedNinja) {
                     const selectedExecutable = path.join(
                         state.paths!.toolsPath,
@@ -857,24 +835,29 @@ private getBuildJobs(): {
                 }
             }
         } catch {
-            // Invalid or incomplete build cache:
-            // use the standard ESP-IDF build path.
+            // Invalid or incomplete build cache: use the standard ESP-IDF build path.
         }
 
-        if (!ninjaPath) {
-            this.output.appendLine(
-                "[BUILD] Ninja cache unavailable or incompatible. Using idf.py."
-            );
+        const allocation = await this.getBuildJobs("espidf", target);
+        this.logBuildAllocation(allocation.mode, allocation.jobs, allocation.plan);
+        const engine = ninjaPath ? "ninja" : "idf.py";
+        onMetadata?.({
+            framework: "espidf",
+            target,
+            engine,
+            mode: allocation.mode,
+            jobs: allocation.jobs
+        });
 
+        if (!ninjaPath) {
+            this.output.appendLine("[BUILD] Ninja cache unavailable or incompatible. Using idf.py.");
             await this.runIdf(
                 ["build"],
                 "Building",
                 token,
-                {
-                    IDF_PY_BUILD_JOBS: String(jobs)
-                }
+                { IDF_PY_BUILD_JOBS: String(allocation.jobs) },
+                onOutput
             );
-
             return;
         }
 
@@ -883,36 +866,21 @@ private getBuildJobs(): {
         }
 
         this.status.setActivity("Building");
-
+        this.output.appendLine("\n[BUILD] Using direct Ninja execution.");
         this.output.appendLine(
-            "\n[BUILD] Using direct Ninja execution."
-        );
-
-        this.output.appendLine(
-            `> "${ninjaPath}" -j ${jobs} -C "${buildDir}" all`
+            `> "${ninjaPath}" -j ${allocation.jobs} -C "${buildDir}" all`
         );
 
         try {
             const result = await this.runner.run({
                 command: ninjaPath,
-                args: [
-                    "-j",
-                    String(jobs),
-                    "-C",
-                    buildDir,
-                    "all"
-                ],
+                args: ["-j", String(allocation.jobs), "-C", buildDir, "all"],
                 cwd: root,
-                env: {
-                    ...state.variables,
-                    IDF_TARGET: target
-                },
+                env: { ...state.variables, IDF_TARGET: target },
                 cancellationToken: token,
                 maxOutputCharacters: 1_000_000,
-                onOutput: (_stream, data) =>
-                    this.output.append(data)
+                onOutput: (stream, data) => this.forwardBuildOutput(onOutput, stream, data)
             });
-
             if (result.exitCode !== 0) {
                 throw new Error(
                     vscode.l10n.t("Ninja build failed with exit code {0}. See Output: ESP Native.", result.exitCode)
@@ -923,7 +891,6 @@ private getBuildJobs(): {
         }
     }
 
-    // ---------------------------------------------------------
     // ESP-IDF COMMAND EXECUTION
     // ---------------------------------------------------------
 
@@ -931,7 +898,8 @@ private getBuildJobs(): {
         args: string[],
         label: string,
         token?: vscode.CancellationToken,
-        extraEnv: NodeJS.ProcessEnv = {}
+        extraEnv: NodeJS.ProcessEnv = {},
+        buildOutput?: (stream: "stdout" | "stderr", data: string) => void
     ): Promise<void> {
         const state = this.getReadyEnvironment();
         const root = this.workspaceRoot();
@@ -989,8 +957,8 @@ private getBuildJobs(): {
                 },
                 cancellationToken: token,
                 maxOutputCharacters: 1_000_000,
-                onOutput: (_stream, data) =>
-                    this.output.append(data)
+                onOutput: (stream, data) =>
+                    this.forwardBuildOutput(buildOutput, stream, data)
             });
 
             if (result.exitCode !== 0) {
@@ -1001,6 +969,66 @@ private getBuildJobs(): {
         } finally {
             this.status.setActivity("Idle");
         }
+    }
+
+    private async showBuildInsights(): Promise<void> {
+        const report = await this.buildIntelligence.createReport();
+        this.output.appendLine("\n" + report);
+        this.output.show(true);
+    }
+
+    private async clearBuildHistory(): Promise<void> {
+        const answer = await vscode.window.showWarningMessage(
+            vscode.l10n.t("Delete the locally stored build history for this workspace?"),
+            { modal: true },
+            vscode.l10n.t("Clear Build History")
+        );
+        if (answer !== vscode.l10n.t("Clear Build History")) return;
+        await this.buildIntelligence.clearHistory();
+        void vscode.window.showInformationMessage(
+            vscode.l10n.t("Build history was cleared.")
+        );
+    }
+
+    private async analyzeBuildCache(): Promise<void> {
+        const root = this.workspaceRoot();
+        const isEspHal = await this.rustProjects.isEspHalProject(root);
+        const directory = isEspHal
+            ? path.join(root, "target")
+            : this.getBuildDirectory();
+        const report = await this.buildCacheAnalyzer.analyze(directory);
+        const formatBytes = (value: number): string => {
+            if (value >= 1024 ** 3) return (value / 1024 ** 3).toFixed(2) + " GiB";
+            if (value >= 1024 ** 2) return (value / 1024 ** 2).toFixed(1) + " MiB";
+            return (value / 1024).toFixed(1) + " KiB";
+        };
+
+        const lines = [
+            "ESP NATIVE BUILD CACHE ANALYSIS",
+            "===============================",
+            "Directory: " + report.directory,
+            "Files: " + report.fileCount.toLocaleString(),
+            "Total size: " + formatBytes(report.totalBytes),
+            "CMake cache: " + (report.hasCMakeCache ? "present" : "not found at cache root"),
+            "Ninja build graph: " + (report.hasNinjaGraph ? "present" : "not found at cache root"),
+            "",
+            "LARGEST FILES",
+            "-------------",
+            ...(report.largestFiles.length
+                ? report.largestFiles.map(file => formatBytes(file.sizeBytes) + "  " + file.path)
+                : ["No files larger than 1 MiB were found."]),
+            "",
+            "FILE TYPES",
+            "----------",
+            ...Object.entries(report.extensionCounts)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 12)
+                .map(([extension, count]) => extension + ": " + count),
+            "",
+            "This analysis is read-only. No build files were changed or deleted."
+        ];
+        this.output.appendLine("\n" + lines.join("\n"));
+        this.output.show(true);
     }
 
     // ---------------------------------------------------------

@@ -203,7 +203,8 @@ export class RustProjectManager implements vscode.Disposable {
     public async build(
         root: string,
         jobs: number,
-        token?: vscode.CancellationToken
+        token?: vscode.CancellationToken,
+        onOutput?: (stream: "stdout" | "stderr", data: string) => void
     ): Promise<void> {
         const metadata = await this.readProjectMetadata(root);
         if (metadata?.framework !== "esphal") {
@@ -224,7 +225,10 @@ export class RustProjectManager implements vscode.Disposable {
             env: this.rustEnvironment(metadata.target),
             cancellationToken: token,
             maxOutputCharacters: 1_000_000,
-            onOutput: (_stream, data) => this.output.append(data)
+            onOutput: (stream, data) => {
+                this.output.append(data);
+                onOutput?.(stream, data);
+            }
         });
 
         if (result.exitCode !== 0) {
